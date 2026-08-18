@@ -1,0 +1,30 @@
+{
+  "macro_workbook_name": "P4P_Monthly_Recon_Macro_v2023.xlsm",
+  "plan_id": "LEGACY-ALPHA",
+  "plan_name": "Legacy Excel Macro P4P Evaluation",
+  "overall_pass_threshold": 85.0,
+  "legacy_rules": [
+    {
+      "target_column": "PV1_36_DISPOSITION",
+      "field_name": "HL7 Discharge Disposition",
+      "vba_formula": "=IF(AND(A2=\"HL7\", NOT(ISBLANK(M2)), ISNUMBER(MATCH(M2, {\"01\",\"02\",\"03\",\"06\",\"20\"}, 0))), 1, 0)",
+      "approved_code_list": [
+        "01",
+        "02",
+        "03",
+        "06",
+        "20"
+      ],
+      "pass_threshold_percent": 90.0,
+      "weight": 1.0
+    },
+    {
+      "target_column": "MED_RXNORM_CODE",
+      "field_name": "C-CDA Medication RxNorm",
+      "vba_formula": "=IF(AND(A2=\"CCDA\", ISNUMBER(VALUE(F2)), NOT(ISNUMBER(SEARCH(\"LOCAL\", F2)))), 1, 0)",
+      "approved_code_list": [],
+      "pass_threshold_percent": 95.0,
+      "weight": 1.0
+    }
+  ]
+}

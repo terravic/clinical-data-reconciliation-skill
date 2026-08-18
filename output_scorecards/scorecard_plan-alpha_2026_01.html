@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Clinical Data Reconciliation Dashboard - Alpha Care Advantage Health Plan</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #F3F4F6; margin: 0; padding: 24px; color: #1F2937; }
+    .container { max-width: 1300px; margin: 0 auto; }
+    .header { background: #1E293B; color: white; padding: 24px 32px; border-radius: 12px; margin-bottom: 24px; display: flex; justify-content: space-between; align-items: center; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .card { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    .card-title { font-size: 0.85em; color: #6B7280; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; margin-bottom: 6px; }
+    .card-value { font-size: 2em; font-weight: 700; color: #111827; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid #E5E7EB; }
+    th { background: #F9FAFB; font-weight: 600; font-size: 0.85em; color: #4B5563; text-transform: uppercase; }
+    .badge { display: inline-block; padding: 4px 10px; border-radius: 9999px; font-size: 0.75em; font-weight: 700; }
+    .badge-pass { background: #D1FAE5; color: #065F46; }
+    .badge-warn { background: #FEF3C7; color: #92400E; }
+    .badge-fail { background: #FEE2E2; color: #991B1B; }
+    .tag-ehr { background: #EEF2FF; color: #3730A3; padding: 2px 8px; border-radius: 4px; font-size: 0.8em; font-weight: 500; }
+    code { background: #F3F4F6; padding: 2px 4px; border-radius: 4px; font-family: monospace; font-size: 0.9em; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div>
+        <h1 style="margin:0; font-size:1.6em;">Clinical Data Reconciliation Scorecard</h1>
+        <p style="margin:6px 0 0 0; color:#94A3B8;">Health Plan: <strong>Alpha Care Advantage Health Plan</strong> (RUBRIC-ALPHA-2026-Q1 v1.0) | Period: <strong>2026-01</strong> | USCDI: <strong>v2</strong></p>
+      </div>
+      <div>
+        <span class="badge" style="background:#F59E0B; color:white; font-size:1.1em; padding:8px 16px;">WARNING (77.5%)</span>
+      </div>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="card">
+        <div class="card-title">Overall P4P Score</div>
+        <div class="card-value" style="color:#F59E0B;">77.5%</div>
+        <small style="color:#6B7280;">Target: 90.0%</small>
+      </div>
+      <div class="card">
+        <div class="card-title">Total Records Scored</div>
+        <div class="card-value">240</div>
+        <small style="color:#6B7280;">HL7: 120 | C-CDA: 120</small>
+      </div>
+      <div class="card">
+        <div class="card-title">Passing Facilities</div>
+        <div class="card-value" style="color:#10B981;">1 <span style="font-size:0.5em; color:#6B7280;">/ 4</span></div>
+        <small style="color:#6B7280;">25.0% Facility Pass Rate</small>
+      </div>
+      <div class="card">
+        <div class="card-title">Failing / Warning</div>
+        <div class="card-value" style="color:#EF4444;">3</div>
+        <small style="color:#6B7280;">Fail: 2 | Warning: 1</small>
+      </div>
+    </div>
+
+    <div class='card' style='margin-bottom:24px;'><h3 style='margin-top:0;'>Regulatory & Rubric Drift Alerts</h3>
+            <div style="border-left: 4px solid #EF4444; background: #FEF2F2; padding: 12px 16px; margin-bottom: 12px; border-radius: 4px;">
+              <strong style="color:#EF4444;">[HIGH] USCDI Version Shift (v3 -> v2)</strong>
+              <p style="margin: 4px 0 6px 0; color:#374151;">Health plan Alpha Care Advantage Health Plan updated USCDI baseline from v3 to v2.</p>
+              <small style="color:#1F2937;"><strong>Recommended Action:</strong> Update clinical ingestion pipelines and BigQuery views to conform with USCDI specs.</small>
+            </div>
+            
+            <div style="border-left: 4px solid #F59E0B; background: #FEF2F2; padding: 12px 16px; margin-bottom: 12px; border-radius: 4px;">
+              <strong style="color:#F59E0B;">[MEDIUM] Overall P4P Pass Threshold Changed</strong>
+              <p style="margin: 4px 0 6px 0; color:#374151;">Overall score pass threshold changed from 88.0% to 85.0%.</p>
+              <small style="color:#1F2937;"><strong>Recommended Action:</strong> Notify quality committee and audit providers near borderline thresholds.</small>
+            </div>
+            
+            <div style="border-left: 4px solid #EF4444; background: #FEF2F2; padding: 12px 16px; margin-bottom: 12px; border-radius: 4px;">
+              <strong style="color:#EF4444;">[HIGH] Allowed Code Whitelist Modified: HL7v2 Discharge Disposition Standard Code</strong>
+              <p style="margin: 4px 0 6px 0; color:#374151;">Allowed codes for F_HL7_DISP (HL7v2 Discharge Disposition Standard Code) modified. Added: None, Removed: ['51', '50'].</p>
+              <small style="color:#1F2937;"><strong>Recommended Action:</strong> Regenerate BigQuery Gold view and SQL validation filters.</small>
+            </div>
+            
+            <div style="border-left: 4px solid #F59E0B; background: #FEF2F2; padding: 12px 16px; margin-bottom: 12px; border-radius: 4px;">
+              <strong style="color:#F59E0B;">[MEDIUM] Minimum Field Threshold Changed: HL7v2 Discharge Disposition Standard Code</strong>
+              <p style="margin: 4px 0 6px 0; color:#374151;">Field pass threshold adjusted from 92.0% to 90.0%.</p>
+              <small style="color:#1F2937;"><strong>Recommended Action:</strong> Adjust automated alerting thresholds in Looker dashboard.</small>
+            </div>
+            
+            <div style="border-left: 4px solid #F59E0B; background: #FEF2F2; padding: 12px 16px; margin-bottom: 12px; border-radius: 4px;">
+              <strong style="color:#F59E0B;">[MEDIUM] Minimum Field Threshold Changed: C-CDA Medication RxNorm Terminology Compliance</strong>
+              <p style="margin: 4px 0 6px 0; color:#374151;">Field pass threshold adjusted from 98.0% to 95.0%.</p>
+              <small style="color:#1F2937;"><strong>Recommended Action:</strong> Adjust automated alerting thresholds in Looker dashboard.</small>
+            </div>
+            
+            <div style="border-left: 4px solid #EF4444; background: #FEF2F2; padding: 12px 16px; margin-bottom: 12px; border-radius: 4px;">
+              <strong style="color:#EF4444;">[HIGH] USCDI Compliance Gap: Rubric v2 vs Standard v3</strong>
+              <p style="margin: 4px 0 6px 0; color:#374151;">Plan rubric is pegged to USCDI v2, but federal standard requires USCDI v3 (2022).</p>
+              <small style="color:#1F2937;"><strong>Recommended Action:</strong> Prepare migration plan to update scoring criteria to match USCDI v3</small>
+            </div>
+            </div>
+
+    <div class="card" style="margin-bottom:24px;">
+      <h3 style="margin-top:0;">Clinical Field Standards Compliance</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Domain</th>
+            <th>Total Records</th>
+            <th>Valid</th>
+            <th>Invalid</th>
+            <th>Missing</th>
+            <th>Quality %</th>
+            <th>Status</th>
+            <th>Remediation Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          
+            <tr>
+              <td><strong>HL7v2 Discharge Disposition Standard Code</strong><br><small>(F_HL7_DISP)</small></td>
+              <td><code>hl7_discharge_disposition</code></td>
+              <td>120</td>
+              <td><span style="color:#10B981;">99</span></td>
+              <td><span style="color:#EF4444;">14</span></td>
+              <td><span style="color:#F59E0B;">7</span></td>
+              <td><strong>82.5%</strong> (Target: 90.0%)</td>
+              <td><span class="badge badge-warn">WARNING</span></td>
+              <td style="font-size:0.85em;">7 records (5.8%) missing discharge disposition in PV1-36.<br>Encountered unapproved or legacy code values: '[BLANK/MISSING]' (7x), '99' (4x), 'TRANSF EXT' (4x), 'EXPIRED_MORGUE' (2x), 'LEFT AMA' (2x). Allowed codes: ['01', '02', '03', '06', '20']</td>
+            </tr>
+            
+            <tr>
+              <td><strong>C-CDA Medication RxNorm Terminology Compliance</strong><br><small>(F_CCDA_RXN)</small></td>
+              <td><code>ccda_medication_rxnorm</code></td>
+              <td>120</td>
+              <td><span style="color:#10B981;">87</span></td>
+              <td><span style="color:#EF4444;">22</span></td>
+              <td><span style="color:#F59E0B;">11</span></td>
+              <td><strong>72.5%</strong> (Target: 95.0%)</td>
+              <td><span class="badge badge-fail">FAIL</span></td>
+              <td style="font-size:0.85em;">Identified 22 non-RxNorm proprietary codes (e.g., [BLANK/MISSING], LOCAL_ALBUTEROL_INH (Albuterol MDI Hospital Supply), CERNER_RX_9918 (Atorvastatin 20mg Formulary Catalog 9918), HOSP-LOCAL-501 (Local Form - Metformin 500mg Tab (Internal)), EPIC_CUSTOM_LISIN (Lisinopril 10mg Orderable (Epic Custom))). Hospital EHR interface engine must map local formulary codes to standard RxCUIs.<br>11 medication entries missing coding information.</td>
+            </tr>
+            
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">Hospital & Provider Facility Performance Matrix</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Facility Name</th>
+            <th>EHR Vendor</th>
+            <th>Total Records</th>
+            <th>HL7 Disp (%)</th>
+            <th>C-CDA RxNorm (%)</th>
+            <th>Combined P4P (%)</th>
+            <th>Status</th>
+            <th>Non-Compliance Root Cause</th>
+            <th>Flagged Codes</th>
+          </tr>
+        </thead>
+        <tbody>
+          
+            <tr>
+              <td><strong>St. Jude Metropolitan Medical Center</strong><br><small style="color:#6B7280;">ID: HOSP-001 | Academic Medical Center</small></td>
+              <td><span class="tag-ehr">Epic Systems</span></td>
+              <td>60</td>
+              <td><strong>96.67%</strong></td>
+              <td><strong>86.67%</strong></td>
+              <td><span style="font-size:1.1em; font-weight:bold; color:#10B981;">91.67%</span></td>
+              <td><span class="badge badge-pass">PASS</span></td>
+              <td style="font-size:0.85em;">C-CDA RxNorm compliance 86.67% below target 95.0%</td>
+              <td style="font-size:0.85em;"><code>C-CDA-Med: CERNER_RX_9918: Atorvastatin 20mg Formulary Catalog 9918 [LOCAL_PROPRIETARY_CODE (CERNER_RX_9918)]</code><br><code>C-CDA-Med: HOSP-LOCAL-501: Local Form - Metformin 500mg Tab (Internal) [LOCAL_PROPRIETARY_CODE (HOSP-LOCAL-501)]</code></td>
+            </tr>
+            
+            <tr>
+              <td><strong>Valley Regional Community Hospital</strong><br><small style="color:#6B7280;">ID: HOSP-002 | Community Hospital</small></td>
+              <td><span class="tag-ehr">Oracle Cerner Millennium</span></td>
+              <td>60</td>
+              <td><strong>73.33%</strong></td>
+              <td><strong>93.33%</strong></td>
+              <td><span style="font-size:1.1em; font-weight:bold; color:#EF4444;">83.33%</span></td>
+              <td><span class="badge badge-warn">WARNING</span></td>
+              <td style="font-size:0.85em;">HL7 Disposition compliance 73.33% below target 90.0%<br>C-CDA RxNorm compliance 93.33% below target 95.0%</td>
+              <td style="font-size:0.85em;"><code>HL7-Disp: '[BLANK/MISSING]' (4x)</code><br><code>HL7-Disp: '99' (3x)</code><br><code>HL7-Disp: '88' (1x)</code><br><code>C-CDA-Med: INTERNAL_NDC_UNMAPPED: Unmapped Compound Formulation [LOCAL_PROPRIETARY_CODE (INTERNAL_NDC_UNMAPPED)]</code></td>
+            </tr>
+            
+            <tr>
+              <td><strong>Pinecrest Memorial Healthcare System</strong><br><small style="color:#6B7280;">ID: HOSP-003 | Regional Health System</small></td>
+              <td><span class="tag-ehr">MEDITECH Expanse</span></td>
+              <td>60</td>
+              <td><strong>96.67%</strong></td>
+              <td><strong>50.0%</strong></td>
+              <td><span style="font-size:1.1em; font-weight:bold; color:#EF4444;">73.34%</span></td>
+              <td><span class="badge badge-fail">FAIL</span></td>
+              <td style="font-size:0.85em;">C-CDA RxNorm compliance 50.0% below target 95.0%</td>
+              <td style="font-size:0.85em;"><code>C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]</code><br><code>C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]</code><br><code>C-CDA-Med: EPIC_CUSTOM_LISIN: Lisinopril 10mg Orderable (Epic Custom) [LOCAL_PROPRIETARY_CODE (EPIC_CUSTOM_LISIN)]</code><br><code>C-CDA-Med: HOSP-LOCAL-501: Local Form - Metformin 500mg Tab (Internal) [LOCAL_PROPRIETARY_CODE (HOSP-LOCAL-501)]</code></td>
+            </tr>
+            
+            <tr>
+              <td><strong>Metro Urgent Care & Ambulatory Clinic</strong><br><small style="color:#6B7280;">ID: HOSP-004 | Ambulatory Clinic</small></td>
+              <td><span class="tag-ehr">Legacy Custom In-House EHR</span></td>
+              <td>60</td>
+              <td><strong>63.33%</strong></td>
+              <td><strong>60.0%</strong></td>
+              <td><span style="font-size:1.1em; font-weight:bold; color:#EF4444;">61.66%</span></td>
+              <td><span class="badge badge-fail">FAIL</span></td>
+              <td style="font-size:0.85em;">HL7 Disposition compliance 63.33% below target 90.0%<br>C-CDA RxNorm compliance 60.0% below target 95.0%</td>
+              <td style="font-size:0.85em;"><code>HL7-Disp: 'TRANSF EXT' (4x)</code><br><code>HL7-Disp: 'EXPIRED_MORGUE' (2x)</code><br><code>HL7-Disp: '[BLANK/MISSING]' (3x)</code><br><code>HL7-Disp: 'LEFT AMA' (2x)</code></td>
+            </tr>
+            
+        </tbody>
+      </table>
+    </div>
+  </div>
+</body>
+</html>

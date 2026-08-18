@@ -1,0 +1,53 @@
+rubric_id: RUBRIC-ALPHA-2026-Q2
+plan_id: PLAN-ALPHA
+plan_name: Alpha Care Advantage Health Plan
+version: '2.0'
+effective_date: '2026-04-01'
+uscdi_version: v3
+overall_pass_threshold: 88.0
+scoring_weights:
+  F_HL7_DISP: 0.4
+  F_CCDA_RXN: 0.6
+field_rules:
+- field_id: F_HL7_DISP
+  field_name: HL7v2 Discharge Disposition Standard Code
+  domain: hl7_discharge_disposition
+  target_path: PV1-36
+  standard_vocabulary: HL7 Table 0112
+  allowed_codes:
+  - '01'
+  - '02'
+  - '03'
+  - '06'
+  - '20'
+  - '50'
+  - '51'
+  code_descriptions:
+    '01': Discharged to home or self care
+    '02': Discharged/transferred to other short term general hospital
+    '03': Discharged/transferred to SNF
+    '06': Discharged/transferred to home care under organized home health
+    '20': Expired
+    '50': Discharged/transferred to Hospice - home
+    '51': Discharged/transferred to Hospice - medical facility
+  required: true
+  minimum_valid_percent: 92.0
+  warning_valid_percent: 82.0
+  weight: 1.0
+  description: Expanded disposition list with hospice codes and increased target to
+    92%.
+- field_id: F_CCDA_RXN
+  field_name: C-CDA Medication RxNorm Terminology Compliance
+  domain: ccda_medication_rxnorm
+  target_path: Medications.MedicationActivity.Consumable.Code
+  standard_vocabulary: RxNorm (OID 2.16.840.1.113883.6.88)
+  allowed_codes: []
+  required: true
+  minimum_valid_percent: 98.0
+  warning_valid_percent: 90.0
+  weight: 1.5
+  description: Elevated RxNorm threshold under USCDI v3 mandate.
+metadata:
+  author: Plan Alpha Quality Operations Committee
+  program: Pay-for-Performance Quality Incentive 2026 Q2
+  drift_notes: Upgraded USCDI from v2 to v3; added hospice discharge codes 50/51.

@@ -1,0 +1,165 @@
+"""
+Data models for Clinical Data Reconciliation.
+Includes specifications for Health Plan Rubrics, USCDI standards,
+validation criteria, evaluation results, drift alerts, and provider scorecards.
+"""
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Any, Dict, List, Optional, Set
+
+
+class DomainType(str, Enum):
+    HL7_DISCHARGE_DISPOSITION = "hl7_discharge_disposition"
+    CCDA_MEDICATION_RXNORM = "ccda_medication_rxnorm"
+    DEMOGRAPHICS_USCDI = "demographics_uscdi"
+    ENCOUNTER_DIAGNOSIS = "encounter_diagnosis"
+    LAB_RESULTS_LOINC = "lab_results_loinc"
+
+
+class ComplianceStatus(str, Enum):
+    PASS = "PASS"
+    WARNING = "WARNING"
+    FAIL = "FAIL"
+
+
+class DriftSeverity(str, Enum):
+    LOW = "LOW"
+    MEDIUM = "MEDIUM"
+    HIGH = "HIGH"
+    CRITICAL = "CRITICAL"
+
+
+class DriftType(str, Enum):
+    CODE_SET_CHANGED = "CODE_SET_CHANGED"
+    THRESHOLD_CHANGED = "THRESHOLD_CHANGED"
+    REGULATORY_VERSION_BUMP = "REGULATORY_VERSION_BUMP"
+    WEIGHTING_ADJUSTED = "WEIGHTING_ADJUSTED"
+    NEW_MANDATORY_FIELD = "NEW_MANDATORY_FIELD"
+
+
+@dataclass
+class FieldValidationRule:
+    """Validation rule for a specific clinical field or segment."""
+    field_id: str
+    field_name: str
+    domain: DomainType
+    target_path: str  # e.g. 'PV1-36' or 'Medications.MedicationActivity.Consumable.Code'
+    standard_vocabulary: str  # e.g. 'HL7 Table 0112', 'RxNorm', 'LOINC', 'SNOMED-CT'
+    allowed_codes: List[str] = field(default_factory=list)
+    code_descriptions: Dict[str, str] = field(default_factory=dict)
+    required: bool = True
+    minimum_valid_percent: float = 90.0  # target percentage (0-100)
+    warning_valid_percent: float = 80.0
+    weight: float = 1.0  # Weight in overall P4P score calculation
+    description: str = ""
+
+
+@dataclass
+class HealthPlanRubric:
+    """Specification of a health plan's Pay-for-Performance (P4P) or quality scoring rubric."""
+    rubric_id: str
+    plan_id: str
+    plan_name: str
+    version: str
+    effective_date: str
+    uscdi_version: str  # e.g., 'v2', 'v3'
+    overall_pass_threshold: float = 85.0  # Combined P4P score minimum for PASS
+    field_rules: List[FieldValidationRule] = field(default_factory=list)
+    scoring_weights: Dict[str, float] = field(default_factory=dict)
+    metadata: Dict[str, Any] = field(default_factory=dict)
+
+    def get_rule_by_id(self, field_id: str) -> Optional[FieldValidationRule]:
+        for rule in self.field_rules:
+            if rule.field_id == field_id:
+                return rule
+        return None
+
+    def get_rule_by_domain(self, domain: DomainType) -> Optional[FieldValidationRule]:
+        for rule in self.field_rules:
+            if rule.domain == domain:
+                return rule
+        return None
+
+
+@dataclass
+class USCDISpecification:
+    """USCDI standard specification criteria."""
+    version: str  # 'v2', 'v3', 'v4'
+    release_year: int
+    mandatory_data_classes: List[str]
+    medication_terminology: str = "RxNorm"
+    discharge_disposition_required: bool = True
+    sdoh_required: bool = False
+    required_vocabularies: Dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class FieldScore:
+    """Score summary for an individual clinical field across evaluated records."""
+    field_id: str
+    field_name: str
+    domain: DomainType
+    total_evaluated: int
+    valid_count: int
+    invalid_count: int
+    missing_count: int
+    field_quality_percent: float
+    target_threshold: float
+    status: ComplianceStatus
+    invalid_code_distribution: Dict[str, int] = field(default_factory=dict)
+    remediation_notes: List[str] = field(default_factory=list)
+
+
+@dataclass
+class ProviderScore:
+    """Individual hospital or provider quality performance score."""
+    provider_id: str
+    provider_name: str
+    facility_type: str
+    ehr_system: str
+    total_records: int
+    hl7_records: int
+    ccda_records: int
+    hl7_disposition_score: float
+    ccda_rxnorm_score: float
+    combined_p4p_score: float
+    status: ComplianceStatus
+    non_compliant_reasons: List[str] = field(default_factory=list)
+    non_standard_codes_detected: List[str] = field(default_factory=list)
+
+
+@dataclass
+class DriftAlert:
+    """Represents a detected drift between rubrics or regulatory standards."""
+    drift_type: DriftType
+    severity: DriftSeverity
+    title: str
+    description: str
+    affected_field_id: str
+    previous_value: Any
+    new_value: Any
+    recommended_action: str
+    detected_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+@dataclass
+class ReconciliationReport:
+    """Comprehensive evaluation and reconciliation report."""
+    report_id: str
+    rubric_id: str
+    plan_name: str
+    rubric_version: str
+    uscdi_version: str
+    evaluated_period: str
+    total_hl7_evaluated: int
+    total_ccda_evaluated: int
+    overall_p4p_score: float
+    overall_status: ComplianceStatus
+    field_scores: List[FieldScore] = field(default_factory=list)
+    provider_scores: List[ProviderScore] = field(default_factory=list)
+    drift_alerts: List[DriftAlert] = field(default_factory=list)
+    recommended_sql_view: str = ""
+    lookml_view_definition: str = ""
+    timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())

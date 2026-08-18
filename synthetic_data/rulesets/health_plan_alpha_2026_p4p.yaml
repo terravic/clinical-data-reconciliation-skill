@@ -1,0 +1,50 @@
+rubric_id: RUBRIC-ALPHA-2026-Q1
+plan_id: PLAN-ALPHA
+plan_name: Alpha Care Advantage Health Plan
+version: '1.0'
+effective_date: '2026-01-01'
+uscdi_version: v2
+overall_pass_threshold: 85.0
+scoring_weights:
+  F_HL7_DISP: 0.5
+  F_CCDA_RXN: 0.5
+field_rules:
+- field_id: F_HL7_DISP
+  field_name: HL7v2 Discharge Disposition Standard Code
+  domain: hl7_discharge_disposition
+  target_path: PV1-36
+  standard_vocabulary: HL7 Table 0112
+  allowed_codes:
+  - '01'
+  - '02'
+  - '03'
+  - '06'
+  - '20'
+  code_descriptions:
+    '01': Discharged to home or self care (routine discharge)
+    '02': Discharged/transferred to other short term general hospital
+    '03': Discharged/transferred to SNF with Medicare certification
+    '06': Discharged/transferred to home care under organized home health
+    '20': Expired / Deceased
+  required: true
+  minimum_valid_percent: 90.0
+  warning_valid_percent: 80.0
+  weight: 1.0
+  description: Validates PV1-36 against approved 5-code Health Plan Alpha P4P disposition
+    list.
+- field_id: F_CCDA_RXN
+  field_name: C-CDA Medication RxNorm Terminology Compliance
+  domain: ccda_medication_rxnorm
+  target_path: Medications.MedicationActivity.Consumable.Code
+  standard_vocabulary: RxNorm (OID 2.16.840.1.113883.6.88)
+  allowed_codes: []
+  required: true
+  minimum_valid_percent: 95.0
+  warning_valid_percent: 85.0
+  weight: 1.0
+  description: Requires all medication activities in C-CDA documents to use valid
+    RxNorm concept identifiers (RxCUI) rather than local formulary codes.
+metadata:
+  author: Plan Alpha Quality Operations Committee
+  program: Pay-for-Performance Quality Incentive 2026
+  jurisdiction: National

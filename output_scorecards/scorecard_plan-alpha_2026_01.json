@@ -1,0 +1,245 @@
+{
+  "report_id": "REC-PLAN-ALPHA-2026-01-0D9D29",
+  "rubric_id": "RUBRIC-ALPHA-2026-Q1",
+  "plan_name": "Alpha Care Advantage Health Plan",
+  "rubric_version": "1.0",
+  "uscdi_version": "v2",
+  "evaluated_period": "2026-01",
+  "total_hl7_evaluated": 120,
+  "total_ccda_evaluated": 120,
+  "overall_p4p_score": 77.5,
+  "overall_status": "WARNING",
+  "field_scores": [
+    {
+      "field_id": "F_HL7_DISP",
+      "field_name": "HL7v2 Discharge Disposition Standard Code",
+      "domain": "hl7_discharge_disposition",
+      "total_evaluated": 120,
+      "valid_count": 99,
+      "invalid_count": 14,
+      "missing_count": 7,
+      "field_quality_percent": 82.5,
+      "target_threshold": 90.0,
+      "status": "WARNING",
+      "invalid_code_distribution": {
+        "43": 1,
+        "[BLANK/MISSING]": 7,
+        "99": 4,
+        "88": 1,
+        "TRANSF EXT": 4,
+        "EXPIRED_MORGUE": 2,
+        "LEFT AMA": 2
+      },
+      "remediation_notes": [
+        "7 records (5.8%) missing discharge disposition in PV1-36.",
+        "Encountered unapproved or legacy code values: '[BLANK/MISSING]' (7x), '99' (4x), 'TRANSF EXT' (4x), 'EXPIRED_MORGUE' (2x), 'LEFT AMA' (2x). Allowed codes: ['01', '02', '03', '06', '20']"
+      ]
+    },
+    {
+      "field_id": "F_CCDA_RXN",
+      "field_name": "C-CDA Medication RxNorm Terminology Compliance",
+      "domain": "ccda_medication_rxnorm",
+      "total_evaluated": 120,
+      "valid_count": 87,
+      "invalid_count": 22,
+      "missing_count": 11,
+      "field_quality_percent": 72.5,
+      "target_threshold": 95.0,
+      "status": "FAIL",
+      "invalid_code_distribution": {
+        "[BLANK/MISSING]": 11,
+        "CERNER_RX_9918 (Atorvastatin 20mg Formulary Catalog 9918)": 6,
+        "HOSP-LOCAL-501 (Local Form - Metformin 500mg Tab (Internal))": 4,
+        "INTERNAL_NDC_UNMAPPED (Unmapped Compound Formulation)": 1,
+        "LOCAL_ALBUTEROL_INH (Albuterol MDI Hospital Supply)": 9,
+        "EPIC_CUSTOM_LISIN (Lisinopril 10mg Orderable (Epic Custom))": 2
+      },
+      "remediation_notes": [
+        "Identified 22 non-RxNorm proprietary codes (e.g., [BLANK/MISSING], LOCAL_ALBUTEROL_INH (Albuterol MDI Hospital Supply), CERNER_RX_9918 (Atorvastatin 20mg Formulary Catalog 9918), HOSP-LOCAL-501 (Local Form - Metformin 500mg Tab (Internal)), EPIC_CUSTOM_LISIN (Lisinopril 10mg Orderable (Epic Custom))). Hospital EHR interface engine must map local formulary codes to standard RxCUIs.",
+        "11 medication entries missing coding information."
+      ]
+    }
+  ],
+  "provider_scores": [
+    {
+      "provider_id": "HOSP-001",
+      "provider_name": "St. Jude Metropolitan Medical Center",
+      "facility_type": "Academic Medical Center",
+      "ehr_system": "Epic Systems",
+      "total_records": 60,
+      "hl7_records": 30,
+      "ccda_records": 30,
+      "hl7_disposition_score": 96.67,
+      "ccda_rxnorm_score": 86.67,
+      "combined_p4p_score": 91.67,
+      "status": "PASS",
+      "non_compliant_reasons": [
+        "C-CDA RxNorm compliance 86.67% below target 95.0%"
+      ],
+      "non_standard_codes_detected": [
+        "C-CDA-Med: CERNER_RX_9918: Atorvastatin 20mg Formulary Catalog 9918 [LOCAL_PROPRIETARY_CODE (CERNER_RX_9918)]",
+        "C-CDA-Med: HOSP-LOCAL-501: Local Form - Metformin 500mg Tab (Internal) [LOCAL_PROPRIETARY_CODE (HOSP-LOCAL-501)]"
+      ]
+    },
+    {
+      "provider_id": "HOSP-002",
+      "provider_name": "Valley Regional Community Hospital",
+      "facility_type": "Community Hospital",
+      "ehr_system": "Oracle Cerner Millennium",
+      "total_records": 60,
+      "hl7_records": 30,
+      "ccda_records": 30,
+      "hl7_disposition_score": 73.33,
+      "ccda_rxnorm_score": 93.33,
+      "combined_p4p_score": 83.33,
+      "status": "WARNING",
+      "non_compliant_reasons": [
+        "HL7 Disposition compliance 73.33% below target 90.0%",
+        "C-CDA RxNorm compliance 93.33% below target 95.0%"
+      ],
+      "non_standard_codes_detected": [
+        "HL7-Disp: '[BLANK/MISSING]' (4x)",
+        "HL7-Disp: '99' (3x)",
+        "HL7-Disp: '88' (1x)",
+        "C-CDA-Med: INTERNAL_NDC_UNMAPPED: Unmapped Compound Formulation [LOCAL_PROPRIETARY_CODE (INTERNAL_NDC_UNMAPPED)]",
+        "C-CDA-Med: CERNER_RX_9918: Atorvastatin 20mg Formulary Catalog 9918 [LOCAL_PROPRIETARY_CODE (CERNER_RX_9918)]"
+      ]
+    },
+    {
+      "provider_id": "HOSP-003",
+      "provider_name": "Pinecrest Memorial Healthcare System",
+      "facility_type": "Regional Health System",
+      "ehr_system": "MEDITECH Expanse",
+      "total_records": 60,
+      "hl7_records": 30,
+      "ccda_records": 30,
+      "hl7_disposition_score": 96.67,
+      "ccda_rxnorm_score": 50.0,
+      "combined_p4p_score": 73.34,
+      "status": "FAIL",
+      "non_compliant_reasons": [
+        "C-CDA RxNorm compliance 50.0% below target 95.0%"
+      ],
+      "non_standard_codes_detected": [
+        "C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]",
+        "C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]",
+        "C-CDA-Med: EPIC_CUSTOM_LISIN: Lisinopril 10mg Orderable (Epic Custom) [LOCAL_PROPRIETARY_CODE (EPIC_CUSTOM_LISIN)]",
+        "C-CDA-Med: HOSP-LOCAL-501: Local Form - Metformin 500mg Tab (Internal) [LOCAL_PROPRIETARY_CODE (HOSP-LOCAL-501)]",
+        "C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]"
+      ]
+    },
+    {
+      "provider_id": "HOSP-004",
+      "provider_name": "Metro Urgent Care & Ambulatory Clinic",
+      "facility_type": "Ambulatory Clinic",
+      "ehr_system": "Legacy Custom In-House EHR",
+      "total_records": 60,
+      "hl7_records": 30,
+      "ccda_records": 30,
+      "hl7_disposition_score": 63.33,
+      "ccda_rxnorm_score": 60.0,
+      "combined_p4p_score": 61.66,
+      "status": "FAIL",
+      "non_compliant_reasons": [
+        "HL7 Disposition compliance 63.33% below target 90.0%",
+        "C-CDA RxNorm compliance 60.0% below target 95.0%"
+      ],
+      "non_standard_codes_detected": [
+        "HL7-Disp: 'TRANSF EXT' (4x)",
+        "HL7-Disp: 'EXPIRED_MORGUE' (2x)",
+        "HL7-Disp: '[BLANK/MISSING]' (3x)",
+        "HL7-Disp: 'LEFT AMA' (2x)",
+        "C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]",
+        "C-CDA-Med: HOSP-LOCAL-501: Local Form - Metformin 500mg Tab (Internal) [LOCAL_PROPRIETARY_CODE (HOSP-LOCAL-501)]",
+        "C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]",
+        "C-CDA-Med: EPIC_CUSTOM_LISIN: Lisinopril 10mg Orderable (Epic Custom) [LOCAL_PROPRIETARY_CODE (EPIC_CUSTOM_LISIN)]",
+        "C-CDA-Med: CERNER_RX_9918: Atorvastatin 20mg Formulary Catalog 9918 [LOCAL_PROPRIETARY_CODE (CERNER_RX_9918)]"
+      ]
+    }
+  ],
+  "drift_alerts": [
+    {
+      "drift_type": "REGULATORY_VERSION_BUMP",
+      "severity": "HIGH",
+      "title": "USCDI Version Shift (v3 -> v2)",
+      "description": "Health plan Alpha Care Advantage Health Plan updated USCDI baseline from v3 to v2.",
+      "affected_field_id": "REGULATORY_STANDARD",
+      "previous_value": "v3",
+      "new_value": "v2",
+      "recommended_action": "Update clinical ingestion pipelines and BigQuery views to conform with USCDI specs.",
+      "detected_at": "2026-08-18T15:33:07.978877+00:00"
+    },
+    {
+      "drift_type": "THRESHOLD_CHANGED",
+      "severity": "MEDIUM",
+      "title": "Overall P4P Pass Threshold Changed",
+      "description": "Overall score pass threshold changed from 88.0% to 85.0%.",
+      "affected_field_id": "OVERALL_THRESHOLD",
+      "previous_value": 88.0,
+      "new_value": 85.0,
+      "recommended_action": "Notify quality committee and audit providers near borderline thresholds.",
+      "detected_at": "2026-08-18T15:33:07.978919+00:00"
+    },
+    {
+      "drift_type": "CODE_SET_CHANGED",
+      "severity": "HIGH",
+      "title": "Allowed Code Whitelist Modified: HL7v2 Discharge Disposition Standard Code",
+      "description": "Allowed codes for F_HL7_DISP (HL7v2 Discharge Disposition Standard Code) modified. Added: None, Removed: ['51', '50'].",
+      "affected_field_id": "F_HL7_DISP",
+      "previous_value": [
+        "01",
+        "02",
+        "03",
+        "06",
+        "20",
+        "50",
+        "51"
+      ],
+      "new_value": [
+        "01",
+        "02",
+        "03",
+        "06",
+        "20"
+      ],
+      "recommended_action": "Regenerate BigQuery Gold view and SQL validation filters.",
+      "detected_at": "2026-08-18T15:33:07.978944+00:00"
+    },
+    {
+      "drift_type": "THRESHOLD_CHANGED",
+      "severity": "MEDIUM",
+      "title": "Minimum Field Threshold Changed: HL7v2 Discharge Disposition Standard Code",
+      "description": "Field pass threshold adjusted from 92.0% to 90.0%.",
+      "affected_field_id": "F_HL7_DISP",
+      "previous_value": 92.0,
+      "new_value": 90.0,
+      "recommended_action": "Adjust automated alerting thresholds in Looker dashboard.",
+      "detected_at": "2026-08-18T15:33:07.978951+00:00"
+    },
+    {
+      "drift_type": "THRESHOLD_CHANGED",
+      "severity": "MEDIUM",
+      "title": "Minimum Field Threshold Changed: C-CDA Medication RxNorm Terminology Compliance",
+      "description": "Field pass threshold adjusted from 98.0% to 95.0%.",
+      "affected_field_id": "F_CCDA_RXN",
+      "previous_value": 98.0,
+      "new_value": 95.0,
+      "recommended_action": "Adjust automated alerting thresholds in Looker dashboard.",
+      "detected_at": "2026-08-18T15:33:07.978966+00:00"
+    },
+    {
+      "drift_type": "REGULATORY_VERSION_BUMP",
+      "severity": "HIGH",
+      "title": "USCDI Compliance Gap: Rubric v2 vs Standard v3",
+      "description": "Plan rubric is pegged to USCDI v2, but federal standard requires USCDI v3 (2022).",
+      "affected_field_id": "USCDI_VERSION",
+      "previous_value": "v2",
+      "new_value": "v3",
+      "recommended_action": "Prepare migration plan to update scoring criteria to match USCDI v3",
+      "detected_at": "2026-08-18T15:33:07.978978+00:00"
+    }
+  ],
+  "recommended_sql_view": "",
+  "lookml_view_definition": "",
+  "timestamp": "2026-08-18T15:33:07.979020+00:00"
+}

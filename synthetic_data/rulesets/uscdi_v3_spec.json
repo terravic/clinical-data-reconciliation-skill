@@ -1,0 +1,27 @@
+{
+  "version": "v3",
+  "release_year": 2022,
+  "mandatory_data_classes": [
+    "Allergies and Intolerances",
+    "Care Team Members",
+    "Clinical Notes",
+    "Demographics",
+    "Encounter Information",
+    "Immunizations",
+    "Diagnostic Labs",
+    "Medications",
+    "Patient Vital Signs",
+    "Problems",
+    "Health Status / Social Determinants of Health (SDOH)",
+    "Disability Status"
+  ],
+  "medication_terminology": "RxNorm",
+  "discharge_disposition_required": true,
+  "sdoh_required": true,
+  "required_vocabularies": {
+    "Medications": "RxNorm (OID 2.16.840.1.113883.6.88)",
+    "Discharge Disposition": "HL7 Table 0112 / UB-04 Form Locator 17",
+    "SDOH": "LOINC / SNOMED CT",
+    "Demographics.Sex": "Gender Identity & Sexual Orientation (LOINC/SNOMED)"
+  }
+}

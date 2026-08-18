@@ -1,0 +1,25 @@
+{
+  "version": "v2",
+  "release_year": 2021,
+  "mandatory_data_classes": [
+    "Allergies and Intolerances",
+    "Care Team Members",
+    "Clinical Notes",
+    "Demographics",
+    "Encounter Information",
+    "Immunizations",
+    "Diagnostic Labs",
+    "Medications",
+    "Patient Vital Signs",
+    "Problems"
+  ],
+  "medication_terminology": "RxNorm",
+  "discharge_disposition_required": true,
+  "sdoh_required": false,
+  "required_vocabularies": {
+    "Medications": "RxNorm (OID 2.16.840.1.113883.6.88)",
+    "Discharge Disposition": "HL7 Table 0112 / UB-04 Form Locator 17",
+    "Demographics.Race": "OMB Race & Ethnicity Standard",
+    "Problems": "SNOMED CT / ICD-10-CM"
+  }
+}

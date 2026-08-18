@@ -1,0 +1,34 @@
+[
+  {
+    "provider_id": "HOSP-001",
+    "provider_name": "St. Jude Metropolitan Medical Center",
+    "facility_type": "Academic Medical Center",
+    "ehr_vendor": "Epic Systems",
+    "hl7_compliance_profile": "HIGH",
+    "ccda_compliance_profile": "HIGH"
+  },
+  {
+    "provider_id": "HOSP-002",
+    "provider_name": "Valley Regional Community Hospital",
+    "facility_type": "Community Hospital",
+    "ehr_vendor": "Oracle Cerner Millennium",
+    "hl7_compliance_profile": "MEDIUM",
+    "ccda_compliance_profile": "HIGH"
+  },
+  {
+    "provider_id": "HOSP-003",
+    "provider_name": "Pinecrest Memorial Healthcare System",
+    "facility_type": "Regional Health System",
+    "ehr_vendor": "MEDITECH Expanse",
+    "hl7_compliance_profile": "HIGH",
+    "ccda_compliance_profile": "LOW"
+  },
+  {
+    "provider_id": "HOSP-004",
+    "provider_name": "Metro Urgent Care & Ambulatory Clinic",
+    "facility_type": "Ambulatory Clinic",
+    "ehr_vendor": "Legacy Custom In-House EHR",
+    "hl7_compliance_profile": "LOW",
+    "ccda_compliance_profile": "LOW"
+  }
+]
