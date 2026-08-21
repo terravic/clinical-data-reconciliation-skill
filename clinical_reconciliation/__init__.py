@@ -1,7 +1,8 @@
 """
 Clinical Data Reconciliation Skill Package.
 Automates clinical data quality evaluation, HL7v2 & C-CDA validation,
-regulatory drift detection, BigQuery SQL generation, and Looker semantic sync.
+regulatory drift detection, BigQuery SQL generation, Looker semantic sync,
+and interactive Canvas UI dashboards with Clinical Knowledge Graphs.
 """
 
 from .rules.models import (
@@ -27,8 +28,10 @@ from .bigquery.view_updater import BigQueryViewUpdater
 from .bigquery.version_matrix import VersionMatrixManager, VersionMatrixEntry
 from .visualization.scorecard import ScorecardGenerator
 from .visualization.looker_sync import LookerSemanticLayerSync
+from .visualization.knowledge_graph import ClinicalKnowledgeGraphBuilder
+from .visualization.canvas_dashboard import CanvasDashboardGenerator
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 __all__ = [
     "ComplianceStatus",
@@ -53,4 +56,6 @@ __all__ = [
     "VersionMatrixEntry",
     "ScorecardGenerator",
     "LookerSemanticLayerSync",
+    "ClinicalKnowledgeGraphBuilder",
+    "CanvasDashboardGenerator",
 ]

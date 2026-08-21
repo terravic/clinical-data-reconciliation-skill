@@ -1,8 +1,8 @@
 # Clinical Data Reconciliation Skill
 
-An enterprise-grade, cloud-native Agent Skill designed to run seamlessly in Gemini Enterprise App, Antigravity, and any agent harness supporting SKILL.md or Skill Plug-ins.
+An enterprise-grade, cloud-native Agent Skill designed to run seamlessly in **Gemini Enterprise App**, **Antigravity**, and any agent harness supporting `SKILL.md` or Canvas UI iframe extensions.
 
-This skill automates monthly clinical data quality reconciliation, Pay-for-Performance (P4P) score calculations, HL7v2 and C-CDA standard terminology audits, regulatory drift detection, BigQuery Gold tier view DDL generation, and Looker semantic layer synchronization.
+This skill automates monthly clinical data quality reconciliation, Pay-for-Performance (P4P) score calculations, HL7v2 and C-CDA standard terminology audits, regulatory drift detection, BigQuery Gold tier view DDL generation, Looker semantic layer synchronization, and **interactive Canvas UI dashboards with Clinical Knowledge Graph visualizers**.
 
 ---
 
@@ -13,12 +13,16 @@ The primary objective of the Clinical Data Reconciliation Skill is to automate t
 The skill operates directly across Google Cloud Storage (GCS) and BigQuery Bronze, Silver, and Gold datasets containing parsed HL7v2 messages and C-CDA XML/JSON documents. It evaluates data quality against digital health plan quality scorecards, USCDI v2/v3 specifications, and legacy VBA macro logical rulesets.
 
 Key functional capabilities include:
-- Ingesting and dynamically parsing custom health plan rubrics and federal USCDI standards into declarative rules.
-- Validating HL7v2 discharge disposition entries against dynamic, plan-approved code sets to compute field quality ratings.
-- Auditing C-CDA medication documentation to enforce standard RxNorm terminology (OID 2.16.840.1.113883.6.88) over local proprietary codes.
-- Detecting regulatory and rubric drift when code whitelists, pass thresholds, or USCDI standards evolve.
-- Generating BigQuery Standard SQL validation queries and versioned Gold tier scoring views (CREATE OR REPLACE VIEW DDL).
-- Synchronizing Looker semantic layers (LookML View and Explore definitions) for self-service business intelligence dashboards directly on BigQuery without duplicating data.
+- **Declarative Rule Ingestion**: Ingesting and dynamically parsing custom health plan rubrics and federal USCDI standards into structured validation rules.
+- **HL7v2 Discharge Disposition Validation**: Auditing HL7v2 PV1-36 fields against plan-approved code sets (HL7 Table 0112 / UB-04 FL 17) to compute field quality ratings.
+- **C-CDA Medication Standards Auditing**: Auditing medication entries to enforce standard RxNorm terminology (OID `2.16.840.1.113883.6.88` / RxCUI) over local proprietary codes.
+- **Regulatory & Rubric Drift Detection**: Detecting discrepancies when code whitelists, pass thresholds, or USCDI federal standards (v2 vs v3) evolve.
+- **Interactive Canvas UI Dashboards**: Generating standalone single-page visual dashboards with live KPI metric tiles, search-and-filter facility matrices, and expandable diagnostic drawers.
+- **Clinical Knowledge Graph Visualization**: Interactive network graph visualizer modeling relationships between federal standards, terminologies, rubrics, EHR vendors, hospital facilities, and flagged code violations.
+- **"What-If" Threshold Simulator**: Interactive range slider enabling quality planners to dynamically simulate network compliance impacts under varying P4P threshold requirements.
+- **Automated Provider Remediation Sandbox**: Generating actionable EHR interface mapping remediation memos for hospital clinical informatics teams.
+- **BigQuery Gold DDL Generation**: Creating optimized BigQuery standard SQL validation queries and versioned Gold tier scoring views (`CREATE OR REPLACE VIEW` DDL).
+- **Looker Semantic Layer Synchronization**: Generating LookML View (`.view.lkml`) and Explore (`.model.lkml`) definitions for self-service business intelligence dashboards directly on BigQuery without duplicating data.
 
 ---
 
@@ -50,14 +54,17 @@ Key functional capabilities include:
  │  [Module D: Self-Correction & SQL View Updates]                             │
  │  • BigQuery Gold DDL generator • Historical version matrix management       │
  │                                                                             │
- │  [Module E: Downstream Visualization Orchestration]                         │
- │  • Scorecards (JSON/CSV/MD/HTML) • Looker LookML semantic layer sync        │
+ │  [Module E: Canvas UI & Downstream Visualization Orchestration]             │
+ │  • Interactive Canvas HTML Dashboard • Cytoscape.js Clinical Knowledge Graph│
+ │  • What-If Threshold Simulator • Provider Remediation Studio • LookML Sync  │
  └──────────────────────────────────────┬──────────────────────────────────────┘
                                         │
                                         ▼
  ┌─────────────────────────────────────────────────────────────────────────────┐
  │                             Actionable Outputs                              │
- │   • Executive & Provider Scorecards (Interactive HTML, Markdown, CSV, JSON) │
+ │   • Interactive Canvas HTML Dashboard (scorecard_plan-alpha_2026_01.html)   │
+ │   • Clinical Knowledge Graph JSON Model (..._knowledge_graph.json)          │
+ │   • Multi-Format Scorecards (JSON, CSV, Executive Markdown)                 │
  │   • BigQuery Gold Tier Views (v_gold_clinical_quality_scores_YYYY_MM)       │
  │   • LookML Semantic Layer (clinical_quality_scores.view.lkml)               │
  │   • Provider Remediation Action Plans & Flagged Local Code Distributions    │
@@ -71,8 +78,8 @@ Key functional capabilities include:
   - Extracts validation criteria, approved code whitelists, required fields, and score thresholds.
 
 - **Module B: Automated Quality Scan & Query Execution**
-  - **HL7v2 Discharge Disposition Evaluation**: Scans HL7v2 PV1-36 fields against plan-approved codes (e.g., 01, 02, 03, 06, 20), detects invalid codes or unmapped text (DISCH HOME), and computes compliance percentages.
-  - **C-CDA Medication Standard Audit**: Scans C-CDA XML/JSON documents for standard RxNorm coding (OID 2.16.840.1.113883.6.88 / RxCUI) versus local proprietary codes (HOSP-LOCAL-501, EPIC_CUSTOM_MET).
+  - **HL7v2 Discharge Disposition Evaluation**: Scans HL7v2 PV1-36 fields against plan-approved codes (e.g., `01`, `02`, `03`, `06`, `20`), detects invalid codes or unmapped text (`DISCH HOME`), and computes compliance percentages.
+  - **C-CDA Medication Standard Audit**: Scans C-CDA XML/JSON documents for standard RxNorm coding (OID `2.16.840.1.113883.6.88` / RxCUI) versus local proprietary codes (`HOSP-LOCAL-501`, `EPIC_CUSTOM_MET`).
   - **BigQuery SQL Generation**: Programmatically outputs optimized Standard SQL queries with CTEs for Bronze/Silver data validation.
 
 - **Module C: Drift & Discrepancy Detection**
@@ -80,12 +87,73 @@ Key functional capabilities include:
   - Flags non-compliant hospital sources and EHR systems with remediation priority ratings.
 
 - **Module D: Self-Correction & SQL View Updates**
-  - Automatically drafts CREATE OR REPLACE VIEW DDLs for BigQuery Gold tier datasets embedding active rubric rules.
+  - Automatically drafts `CREATE OR REPLACE VIEW` DDLs for BigQuery Gold tier datasets embedding active rubric rules.
   - Maintains a version-controlled rules matrix allowing historical monthly datasets to be audited against the exact rules active during that transaction month.
 
-- **Module E: Downstream Visualization Orchestration**
-  - Compiles month-end executive scorecards across 4 formats: **Interactive HTML Dashboard**, **Executive Markdown**, **CSV extract**, and **JSON**.
-  - Syncs with the Looker Semantic Layer by generating LookML view (.view.lkml) and explore (.model.lkml) definitions for self-service dashboards on BigQuery.
+- **Module E: Canvas UI & Downstream Visualization Orchestration**
+  - **Interactive Canvas HTML Dashboard**: Standalone single-page application rendered directly in agent Canvas iframes.
+  - **Clinical Knowledge Graph**: Cytoscape.js-powered interactive network mapping standards, terminologies, rules, EHR vendors, facilities, and violations.
+  - **What-If Sensitivity Simulator**: Dynamic pass-rate modeling tool.
+  - **Multi-Format Exports**: JSON, CSV, Executive Markdown, and Looker LookML semantic layer definitions.
+
+---
+
+## Interactive Canvas UI & Clinical Knowledge Graph Suite
+
+The skill includes native **Canvas UI support** designed for agent environments with visual iframe panels (such as **Gemini Enterprise App**, **Spark**, and **Antigravity**).
+
+```
+ ┌───────────────────────────────────────────────────────────────────────────────────────┐
+ │ 🏥 Clinical Data Quality & P4P Executive Dashboard                   [Export JSON/CSV]│
+ ├───────────────────────────────────────────────────────────────────────────────────────┤
+ │ [ 📊 Executive P4P Dashboard ]  [ 🕸️ Knowledge Graph ]  [ ⚖️ Drift ]  [ 🛠️ Remediation ] │
+ ├───────────────────────────────────────────────────────────────────────────────────────┤
+ │                                                                                       │
+ │  ┌───────────────┐ ┌───────────────┐ ┌───────────────┐ ┌───────────────┐              │
+ │  │ Overall P4P   │ │ Passing Facs  │ │ Records Audited│ │ Active Drift │              │
+ │  │    91.7%      │ │   3 / 4       │ │     240       │ │  1 Detected │              │
+ │  │ [PASS >=85%]  │ │   (75.0%)     │ │ HL7v2 + CCDA  │ │ USCDI v2->v3│              │
+ │  └───────────────┘ └───────────────┘ └───────────────┘ └───────────────┘              │
+ │                                                                                       │
+ │  ┌─────────────────────────────────────────────────────────────────────────────────┐  │
+ │  │ 🎛️ P4P Passing Threshold Simulator: [===== 85.0% =====] (Simulate Network Impact)│  │
+ │  └─────────────────────────────────────────────────────────────────────────────────┘  │
+ │                                                                                       │
+ │  ┌───────────────────────────────────────┐ ┌───────────────────────────────────────┐  │
+ │  │ Facility Performance Matrix           │ │ Interactive Clinical Knowledge Graph  │  │
+ │  │ Filter: [ All EHRs ▼ ] [ Search...  ] │ │   (USCDI v3) ──► [PV1-36 Disp]        │  │
+ │  │ ───────────────────────────────────── │ │         │              │              │  │
+ │  │ St. Jude Memorial   | Epic   | 91.7%  │ │   [Health Plan]        ▼              │  │
+ │  │ Valley Regional     | Cerner | 83.3%  │ │         │       (St. Jude Epic)       │  │
+ │  │ Pinecrest Healthcare| Medit. | 73.3%  │ │         ▼              │ (Violation)  │  │
+ │  │ Metro Urgent Care   | Legacy | 61.7%  │ │   [C-CDA RxNorm] ──► [MED_CATALOG_440]│  │
+ │  └───────────────────────────────────────┘ └───────────────────────────────────────┘  │
+ └───────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Visual Modules & Capabilities:
+
+1. **📊 Executive P4P Reconciliation Dashboard**
+   - **Hero Metric Tiles**: Real-time KPI cards displaying Overall P4P Score, Facility Pass Rates, Total Evaluated Records, and Active Drift Warnings.
+   - **🎛️ "What-If" Threshold Simulator**: Real-time slider (50% to 100%) that allows quality managers to test the financial and compliance impact of changing pass thresholds without re-running data pipelines.
+   - **Facility Matrix with Search & Filtering**: Client-side filtering by hospital name, EHR vendor (`Epic`, `Oracle Cerner`, `MEDITECH`, `Legacy EHR`), and pass/fail status.
+   - **Diagnostic Inspection Drawer**: Expandable slide-over modal for deep-diving into individual provider metrics, non-compliant reasons, and detected non-standard codes.
+
+2. **🕸️ Interactive Clinical Knowledge Graph**
+   - **Full Network Graph Visualizer (Cytoscape.js)**: Interactive graph mapping federal standards (`USCDI v2/v3`), standard vocabularies (`RxNorm`, `UB-04 Table 0112`), health plan rubrics, EHR vendors, provider facilities, and flagged invalid local codes.
+   - **Multiple Layout Options**: Switch between Force-Directed (`cose`), Hierarchical (`breadthfirst`), Concentric Rings, and Circular layouts.
+   - **Interactive Node Inspector**: Click on any node to view incoming/outgoing relationships, data bindings, compliance scores, and remediation recommendations.
+   - **Semantic Color Coding**: Federal Standards (Blue), Quality Rules (Teal), Health Plan Rubrics (Purple), EHR Vendors (Orange), Passing Facilities (Green), Failing Facilities / Violations (Red), and Drift Alerts (Amber).
+
+3. **⚖️ Regulatory & Rubric Drift Explorer**
+   - Side-by-side comparison of active rubric rules against federal USCDI standards and previous period rulesets.
+   - Severity categorization (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`) with immediate change management actions.
+
+4. **🛠️ Provider Remediation Sandbox & Code Studio**
+   - **Automated Remediation Memo Generator**: Select any failing hospital facility to generate pre-formatted EHR interface correction instructions with exact invalid code strings and target standard RxCUIs or Table 0112 codes.
+   - **BigQuery Gold SQL Viewer**: Syntax-highlighted Gold tier DDL with a one-click copy button.
+   - **Looker LookML Studio**: Formatted `.view.lkml` and `.model.lkml` definitions with copy-to-clipboard functionality.
+   - **Data Extract Toolbar**: Direct client-side download buttons for structured JSON and CSV extracts.
 
 ---
 
@@ -147,18 +215,18 @@ Records to Audit:
 
 ---
 
-#### Example 2: Running a Full Monthly Quality Audit on Workspace Files
+#### Example 2: Running a Full Monthly Quality Audit & Canvas Dashboard
 
-A user wants to run a complete month-end reconciliation across 120 HL7 messages and 120 C-CDA documents.
+A user wants to run a complete month-end reconciliation across 120 HL7 messages and 120 C-CDA documents and view the interactive Canvas dashboard.
 
 **User Prompt:**
-> "Please run the full January 2026 clinical reconciliation using our dataset in `synthetic_data/bronze_silver/` and the rubric in `synthetic_data/rulesets/health_plan_alpha_2026_p4p.yaml`. Provide an executive summary and tell me where the scorecards are saved."
+> "Please run the full January 2026 clinical reconciliation using our dataset in `synthetic_data/bronze_silver/` and the rubric in `synthetic_data/rulesets/health_plan_alpha_2026_p4p.yaml`. Provide an executive summary and generate the interactive Canvas dashboard."
 
 **What the Agent Does:**
-1. Loads the rubric and data files.
+1. Loads the rubric, USCDI specification, and clinical datasets.
 2. Evaluates all 240 records across 4 hospital facilities.
 3. Formats an executive summary in chat with pass/fail tables and KPI metrics.
-4. Generates output scorecards in JSON, CSV, Markdown, and interactive HTML in `output_scorecards/`.
+4. Generates output scorecards including the interactive Canvas HTML dashboard and Knowledge Graph model in `output_scorecards/`.
 
 ---
 
@@ -252,21 +320,17 @@ Execute the full multi-module demonstration using synthetic data:
 ```bash
 python3 -m clinical_reconciliation.cli demo
 ```
-This runs an end-to-end quality scan, calculates P4P scores, checks drift, generates BigQuery DDL, outputs LookML files, and produces all scorecard formats in `./output_scorecards/`.
+This runs an end-to-end quality scan, calculates P4P scores, checks drift, generates BigQuery DDL, outputs LookML files, and produces the interactive Canvas HTML dashboard in `./output_scorecards/`.
 
 ### 3. Run the Automated Unit Tests (Python unittest & pytest)
 
-Run with Python's built-in `unittest` (zero external test dependencies required):
+Run with `pytest`:
 ```bash
-python3 -m unittest
+pytest
 ```
-Or run specifically by discovery:
+Or run with Python's built-in `unittest`:
 ```bash
 python3 -m unittest discover tests
-```
-Or run with `pytest` (if installed):
-```bash
-python3 -m pytest
 ```
 
 ---
@@ -275,7 +339,7 @@ python3 -m pytest
 
 The skill CLI provides 6 dedicated subcommands:
 
-### 1. Quality Scan & Scorecard Compilation (`scan`)
+### 1. Quality Scan, Scorecard & Canvas Dashboard Compilation (`scan`)
 Scans parsed HL7v2 and C-CDA files against a health plan rubric:
 ```bash
 python3 -m clinical_reconciliation.cli scan \
@@ -336,18 +400,18 @@ python3 -m clinical_reconciliation.cli migrate-vba \
 clinical-data-reconciliation-skill/
 ├── .gitignore                               # Git ignore configuration
 ├── LICENSE                                  # Apache License, Version 2.0
-├── SKILL.md                                 # Standard Agent Skill definition
+├── SKILL.md                                 # Standard Agent Skill definition (root)
 ├── README.md                                # Project documentation & User Guide
 ├── requirements.txt                         # Python dependencies
 ├── pyproject.toml                           # Package configuration
 ├── assets/
-│   └── clinical_reconciliation_architecture.jpg # Architecture and workflow diagram
+│   └── clinical_reconciliation_architecture.jpg # Modern Architecture and Canvas UI diagram
 ├── skills/
 │   └── clinical-data-reconciliation/
 │       └── SKILL.md                         # Discovery path for Antigravity / Agent harnesses
 ├── clinical_reconciliation/                 # Core Python package
 │   ├── __init__.py                          # Package export definitions
-│   ├── cli.py                               # CLI entrypoint
+│   ├── cli.py                               # CLI entrypoint & subcommands
 │   ├── rules/
 │   │   ├── models.py                        # Data models (Rubrics, Scores, Drift)
 │   │   ├── parser.py                        # Ingestion of YAML, JSON, and VBA rules
@@ -361,7 +425,9 @@ clinical-data-reconciliation-skill/
 │   │   ├── view_updater.py                  # BigQuery Gold View DDL generator
 │   │   └── version_matrix.py                # Historical version matrix manager
 │   └── visualization/
-│       ├── scorecard.py                     # Multi-format scorecard generator (HTML/MD/CSV/JSON)
+│       ├── canvas_dashboard.py              # Interactive Canvas HTML Dashboard generator
+│       ├── knowledge_graph.py               # Clinical Knowledge Graph network builder
+│       ├── scorecard.py                     # Multi-format scorecard & report exporter
 │       └── looker_sync.py                   # Looker LookML semantic layer sync
 ├── synthetic_data/                          # 100% Synthetic Non-PHI Datasets
 │   ├── bronze_silver/
@@ -378,7 +444,8 @@ clinical-data-reconciliation-skill/
 │   │   └── legacy_vba_ruleset_macro_export.json # Legacy Excel VBA Macro export
 │   └── providers_registry.json              # Synthetic hospital facility & EHR registry
 ├── output_scorecards/                       # Generated outputs and artifacts
-│   ├── scorecard_plan-alpha_2026_01.html    # Interactive HTML executive dashboard
+│   ├── scorecard_plan-alpha_2026_01.html    # Interactive Canvas HTML executive dashboard
+│   ├── scorecard_plan-alpha_2026_01_knowledge_graph.json # Clinical Knowledge Graph model
 │   ├── scorecard_plan-alpha_2026_01.md      # Executive summary markdown report
 │   ├── scorecard_plan-alpha_2026_01.csv     # Provider-level metric extract (CSV)
 │   ├── scorecard_plan-alpha_2026_01.json    # Complete structured evaluation JSON
@@ -386,8 +453,9 @@ clinical-data-reconciliation-skill/
 │   └── lookml/
 │       ├── clinical_quality_scores.view.lkml     # LookML View definitions
 │       └── clinical_data_reconciliation.model.lkml # LookML Explore and Model
-└── tests/                                   # Unit & Integration Test Suite (unittest & pytest)
+└── tests/                                   # Unit & Integration Test Suite (pytest)
     ├── __init__.py                          # Test package discovery
+    ├── test_canvas_and_graph.py             # Tests for Canvas Dashboard & Knowledge Graph
     ├── test_rules_parser.py                 # Tests for Rule Ingestion
     ├── test_evaluators.py                   # Tests for HL7, CCDA & Reconciler
     ├── test_drift_bq_looker.py              # Tests for Drift, BigQuery & Looker
@@ -402,8 +470,9 @@ clinical-data-reconciliation-skill/
 | :--- | :--- | :--- |
 | **HL7v2 PV1-36** | HL7 Table 0112 / UB-04 FL 17 | Discharge disposition standard code validation against dynamic plan whitelists |
 | **C-CDA Medication Activity** | OID 2.16.840.1.113883.6.88 | Validates standard RxNorm RxCUIs vs local proprietary hospital codes |
-| **USCDI** | v2 / v3 / v4 (ONC) | Enforces federal terminology standards and data classes |
+| **USCDI** | v2 / v3 / v4 (ONC) | Enforces federal terminology standards and mandatory data classes |
 | **P4P Scoring Rubrics** | Plan-specific (YAML/JSON) | Weighted domain scoring and provider pass/fail tier calculations |
+| **Interactive Canvas UI** | HTML5 / CSS3 / Cytoscape.js | Single-page reactive visual dashboard with Knowledge Graph and simulator |
 | **Google Cloud BigQuery** | Standard SQL | Automated Bronze/Silver validation CTEs and Gold view DDLs |
 | **Looker Semantic Layer** | LookML | Auto-generated views and explores for direct BigQuery BI dashboards |
 

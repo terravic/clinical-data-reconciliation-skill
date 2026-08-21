@@ -1,0 +1,1070 @@
+"""
+Canvas UI Dashboard Generator.
+Renders standalone, interactive HTML5/JS/CSS executive dashboards and knowledge graph
+visualizations designed for agent harness Canvas iframes (Gemini Enterprise App, Spark, Antigravity).
+"""
+
+import json
+from typing import Any, Dict, Optional
+from ..rules.models import ComplianceStatus, HealthPlanRubric, ReconciliationReport, USCDISpecification
+from .knowledge_graph import ClinicalKnowledgeGraphBuilder
+
+
+class CanvasDashboardGenerator:
+    """Generates standalone, reactive Canvas HTML dashboards with interactive graph visualizations."""
+
+    def __init__(
+        self,
+        report: ReconciliationReport,
+        rubric: Optional[HealthPlanRubric] = None,
+        uscdi_spec: Optional[USCDISpecification] = None,
+    ):
+        self.report = report
+        self.rubric = rubric
+        self.uscdi_spec = uscdi_spec
+        self.graph_data = ClinicalKnowledgeGraphBuilder.build_graph(report, rubric, uscdi_spec)
+
+    def generate_html(self) -> str:
+        """Generates a complete, self-contained single-page Canvas application."""
+        rep = self.report
+        report_dict = {
+            "report_id": rep.report_id,
+            "rubric_id": rep.rubric_id,
+            "plan_name": rep.plan_name,
+            "rubric_version": rep.rubric_version,
+            "uscdi_version": rep.uscdi_version,
+            "evaluated_period": rep.evaluated_period,
+            "total_hl7_evaluated": rep.total_hl7_evaluated,
+            "total_ccda_evaluated": rep.total_ccda_evaluated,
+            "overall_p4p_score": rep.overall_p4p_score,
+            "overall_status": rep.overall_status.value,
+            "timestamp": rep.timestamp,
+            "recommended_sql_view": rep.recommended_sql_view,
+            "lookml_view_definition": rep.lookml_view_definition,
+            "field_scores": [
+                {
+                    "field_id": fs.field_id,
+                    "field_name": fs.field_name,
+                    "domain": fs.domain.value,
+                    "total_evaluated": fs.total_evaluated,
+                    "valid_count": fs.valid_count,
+                    "invalid_count": fs.invalid_count,
+                    "missing_count": fs.missing_count,
+                    "field_quality_percent": fs.field_quality_percent,
+                    "target_threshold": fs.target_threshold,
+                    "status": fs.status.value,
+                    "invalid_code_distribution": fs.invalid_code_distribution,
+                    "remediation_notes": fs.remediation_notes,
+                }
+                for fs in rep.field_scores
+            ],
+            "provider_scores": [
+                {
+                    "provider_id": p.provider_id,
+                    "provider_name": p.provider_name,
+                    "facility_type": p.facility_type,
+                    "ehr_system": p.ehr_system,
+                    "total_records": p.total_records,
+                    "hl7_records": p.hl7_records,
+                    "ccda_records": p.ccda_records,
+                    "hl7_disposition_score": p.hl7_disposition_score,
+                    "ccda_rxnorm_score": p.ccda_rxnorm_score,
+                    "combined_p4p_score": p.combined_p4p_score,
+                    "status": p.status.value,
+                    "non_compliant_reasons": p.non_compliant_reasons,
+                    "non_standard_codes_detected": p.non_standard_codes_detected,
+                }
+                for p in rep.provider_scores
+            ],
+            "drift_alerts": [
+                {
+                    "severity": d.severity.value,
+                    "drift_type": d.drift_type.value,
+                    "title": d.title,
+                    "description": d.description,
+                    "affected_field_id": d.affected_field_id,
+                    "previous_value": d.previous_value,
+                    "new_value": d.new_value,
+                    "recommended_action": d.recommended_action,
+                    "detected_at": d.detected_at,
+                }
+                for d in rep.drift_alerts
+            ],
+        }
+
+        full_payload = {
+            "report": report_dict,
+            "graph": self.graph_data,
+        }
+        json_data_str = json.dumps(full_payload, indent=2).replace("</script>", "<\\/script>")
+
+        # Fallback default pass threshold
+        target_thresh = 85.0
+        if rep.field_scores:
+            target_thresh = rep.field_scores[0].target_threshold
+
+        html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Clinical Data Reconciliation Canvas Dashboard - {rep.plan_name}</title>
+  <!-- Cytoscape for interactive Knowledge Graph Visualization -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.28.1/cytoscape.min.js"></script>
+  <style>
+    :root {{
+      --primary: #2563EB;
+      --primary-dark: #1E40AF;
+      --bg: #F8FAFC;
+      --card-bg: #FFFFFF;
+      --text: #0F172A;
+      --text-muted: #64748B;
+      --border: #E2E8F0;
+      --pass: #10B981;
+      --pass-bg: #D1FAE5;
+      --warn: #F59E0B;
+      --warn-bg: #FEF3C7;
+      --fail: #EF4444;
+      --fail-bg: #FEE2E2;
+      --purple: #7C3AED;
+      --purple-bg: #EDE9FE;
+    }}
+    * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+    body {{
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 16px 20px;
+    }}
+    .app-container {{ max-width: 1440px; margin: 0 auto; }}
+    
+    /* Header Bar */
+    .top-header {{
+      background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
+      color: white;
+      padding: 20px 24px;
+      border-radius: 12px;
+      margin-bottom: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.15);
+    }}
+    .header-title h1 {{ font-size: 1.4rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }}
+    .header-title p {{ font-size: 0.85rem; color: #94A3B8; margin-top: 4px; }}
+    .header-actions {{ display: flex; gap: 10px; align-items: center; }}
+    .btn {{
+      padding: 8px 14px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: all 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }}
+    .btn-primary {{ background: var(--primary); color: white; }}
+    .btn-primary:hover {{ background: var(--primary-dark); }}
+    .btn-outline {{ background: rgba(255,255,255,0.1); color: white; border-color: rgba(255,255,255,0.2); }}
+    .btn-outline:hover {{ background: rgba(255,255,255,0.2); }}
+    .btn-secondary {{ background: #E2E8F0; color: #334155; }}
+    .btn-secondary:hover {{ background: #CBD5E1; }}
+
+    /* Navigation Tabs */
+    .nav-tabs {{
+      display: flex;
+      gap: 8px;
+      border-bottom: 2px solid var(--border);
+      margin-bottom: 20px;
+      padding-bottom: 2px;
+    }}
+    .tab-btn {{
+      padding: 10px 18px;
+      background: none;
+      border: none;
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      cursor: pointer;
+      border-radius: 8px 8px 0 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: all 0.15s;
+    }}
+    .tab-btn.active {{
+      color: var(--primary);
+      border-bottom: 3px solid var(--primary);
+      background: white;
+      margin-bottom: -4px;
+    }}
+    .tab-btn:hover:not(.active) {{ color: var(--text); background: rgba(0,0,0,0.03); }}
+    .tab-pane {{ display: none; }}
+    .tab-pane.active {{ display: block; }}
+
+    /* KPI Grid */
+    .kpi-grid {{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 16px;
+      margin-bottom: 20px;
+    }}
+    .kpi-card {{
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px 20px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+      position: relative;
+    }}
+    .kpi-label {{ font-size: 0.75rem; text-transform: uppercase; font-weight: 700; color: var(--text-muted); letter-spacing: 0.05em; }}
+    .kpi-val {{ font-size: 1.9rem; font-weight: 800; margin: 4px 0 2px 0; color: var(--text); }}
+    .kpi-sub {{ font-size: 0.8rem; color: var(--text-muted); }}
+
+    /* Simulator Bar */
+    .simulator-box {{
+      background: #EFF6FF;
+      border: 1px solid #BFDBFE;
+      border-radius: 10px;
+      padding: 16px 20px;
+      margin-bottom: 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }}
+    .sim-info h3 {{ font-size: 0.95rem; color: #1E40AF; }}
+    .sim-info p {{ font-size: 0.8rem; color: #3B82F6; }}
+    .sim-controls {{ display: flex; align-items: center; gap: 12px; }}
+    .sim-slider {{ width: 180px; accent-color: var(--primary); cursor: pointer; }}
+    .sim-badge {{ font-size: 1.1rem; font-weight: 800; color: #1E40AF; min-width: 55px; }}
+
+    /* Cards & Tables */
+    .card {{
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+      margin-bottom: 20px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }}
+    .card-header {{ display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }}
+    .card-title {{ font-size: 1.05rem; font-weight: 700; color: var(--text); }}
+    .table-container {{ overflow-x: auto; }}
+    table {{ width: 100%; border-collapse: collapse; text-align: left; font-size: 0.88rem; }}
+    th, td {{ padding: 10px 12px; border-bottom: 1px solid var(--border); }}
+    th {{ background: #F8FAFC; color: #475569; font-weight: 600; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em; }}
+    tr:hover td {{ background: #F8FAFC; }}
+
+    /* Badges & Tags */
+    .badge {{
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 8px;
+      border-radius: 9999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+    }}
+    .badge-pass {{ background: var(--pass-bg); color: #065F46; }}
+    .badge-warn {{ background: var(--warn-bg); color: #92400E; }}
+    .badge-fail {{ background: var(--fail-bg); color: #991B1B; }}
+    .tag-ehr {{ background: #EEF2FF; color: #4338CA; padding: 2px 6px; border-radius: 4px; font-weight: 600; font-size: 0.78rem; }}
+    code {{ background: #F1F5F9; padding: 2px 5px; border-radius: 4px; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 0.85em; color: #0F172A; }}
+
+    /* Filters Bar */
+    .filter-bar {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 14px;
+    }}
+    .search-input, .select-input {{
+      padding: 7px 12px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.85rem;
+      outline: none;
+    }}
+    .search-input:focus, .select-input:focus {{ border-color: var(--primary); }}
+    .search-input {{ min-width: 220px; flex-grow: 1; }}
+
+    /* Knowledge Graph Layout */
+    .graph-wrapper {{
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 16px;
+      height: 620px;
+    }}
+    #cy-container {{
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      width: 100%;
+      height: 100%;
+      position: relative;
+    }}
+    .graph-sidebar {{
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      overflow-y: auto;
+      height: 100%;
+    }}
+    .graph-toolbar {{
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      z-index: 10;
+      background: rgba(255,255,255,0.92);
+      backdrop-filter: blur(4px);
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      display: flex;
+      gap: 8px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+    }}
+    .graph-legend {{
+      position: absolute;
+      bottom: 12px;
+      left: 12px;
+      z-index: 10;
+      background: rgba(255,255,255,0.92);
+      backdrop-filter: blur(4px);
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      font-size: 0.75rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      max-width: 480px;
+    }}
+    .legend-item {{ display: flex; align-items: center; gap: 5px; }}
+    .legend-dot {{ width: 10px; height: 10px; border-radius: 50%; display: inline-block; }}
+
+    /* Drift Explorer */
+    .drift-alert-card {{
+      border-left: 4px solid var(--fail);
+      background: #FFF5F5;
+      padding: 14px 18px;
+      border-radius: 6px;
+      margin-bottom: 12px;
+    }}
+    .drift-alert-card.warn {{ border-left-color: var(--warn); background: #FFFDF5; }}
+
+    /* Remediation Sandbox & Code Box */
+    .code-box {{
+      background: #0F172A;
+      color: #E2E8F0;
+      padding: 16px;
+      border-radius: 8px;
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-size: 0.85rem;
+      overflow-x: auto;
+      white-space: pre;
+      position: relative;
+    }}
+    .copy-btn {{
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      background: rgba(255,255,255,0.15);
+      color: white;
+      border: none;
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      cursor: pointer;
+    }}
+    .copy-btn:hover {{ background: rgba(255,255,255,0.3); }}
+
+    /* Drawer / Modal */
+    .drawer-overlay {{
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0,0,0,0.4);
+      display: none;
+      justify-content: flex-end;
+      z-index: 1000;
+    }}
+    .drawer {{
+      background: white;
+      width: 460px;
+      max-width: 90vw;
+      height: 100%;
+      padding: 24px;
+      box-shadow: -4px 0 16px rgba(0,0,0,0.2);
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+    }}
+    .drawer-header {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 16px; }}
+    .close-btn {{ background: none; border: none; font-size: 1.4rem; cursor: pointer; color: var(--text-muted); }}
+
+    @media (max-width: 960px) {{
+      .graph-wrapper {{ grid-template-columns: 1fr; height: auto; }}
+      #cy-container {{ height: 450px; }}
+    }}
+  </style>
+</head>
+<body>
+  <div class="app-container">
+    <!-- Top Header -->
+    <header class="top-header">
+      <div class="header-title">
+        <h1>🏥 Clinical Data Quality & P4P Executive Dashboard</h1>
+        <p>Health Plan: <strong>{rep.plan_name}</strong> ({rep.rubric_id} v{rep.rubric_version}) &bull; Period: <strong>{rep.evaluated_period}</strong> &bull; USCDI: <strong>{rep.uscdi_version.upper()}</strong></p>
+      </div>
+      <div class="header-actions">
+        <button class="btn btn-outline" onclick="exportData('json')">📥 Export JSON</button>
+        <button class="btn btn-outline" onclick="exportData('csv')">📄 Export CSV</button>
+        <span class="badge" id="header-status-badge" style="background:{'#10B981' if rep.overall_status == ComplianceStatus.PASS else ('#F59E0B' if rep.overall_status == ComplianceStatus.WARNING else '#EF4444')}; color:white; font-size:0.9rem; padding:6px 14px;">
+          {rep.overall_status.value} ({rep.overall_p4p_score}%)
+        </span>
+      </div>
+    </header>
+
+    <!-- Navigation Tabs -->
+    <nav class="nav-tabs">
+      <button class="tab-btn active" onclick="switchTab('tab-overview')">📊 Executive P4P Dashboard</button>
+      <button class="tab-btn" onclick="switchTab('tab-graph')">🕸️ Clinical Knowledge Graph</button>
+      <button class="tab-btn" onclick="switchTab('tab-drift')">⚖️ Regulatory & Rubric Drift ({len(rep.drift_alerts)})</button>
+      <button class="tab-btn" onclick="switchTab('tab-remediation')">🛠️ Provider Remediation & SQL</button>
+    </nav>
+
+    <!-- TAB 1: EXECUTIVE DASHBOARD -->
+    <div id="tab-overview" class="tab-pane active">
+      <!-- KPI Grid -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Overall P4P Quality Score</div>
+          <div class="kpi-val" id="kpi-p4p-val" style="color:{'#10B981' if rep.overall_p4p_score >= target_thresh else '#EF4444'};">{rep.overall_p4p_score}%</div>
+          <div class="kpi-sub">Target Threshold: <strong>{target_thresh}%</strong></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Passing Facilities</div>
+          <div class="kpi-val" id="kpi-passing-val" style="color:#10B981;">0 / {len(rep.provider_scores)}</div>
+          <div class="kpi-sub" id="kpi-pass-rate-sub">0.0% Pass Rate</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Total Records Evaluated</div>
+          <div class="kpi-val">{(rep.total_hl7_evaluated + rep.total_ccda_evaluated):,}</div>
+          <div class="kpi-sub">HL7v2: {rep.total_hl7_evaluated:,} | C-CDA: {rep.total_ccda_evaluated:,}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Regulatory Drift Alerts</div>
+          <div class="kpi-val" style="color:{'#EF4444' if rep.drift_alerts else '#10B981'};">{len(rep.drift_alerts)}</div>
+          <div class="kpi-sub">{f'{len(rep.drift_alerts)} Action Items' if rep.drift_alerts else 'Fully Aligned'}</div>
+        </div>
+      </div>
+
+      <!-- What-If Simulator -->
+      <div class="simulator-box">
+        <div class="sim-info">
+          <h3>🎛️ P4P Passing Threshold Simulator ("What-If" Analysis)</h3>
+          <p>Dynamically adjust the health plan's required pass threshold to model provider network compliance impact.</p>
+        </div>
+        <div class="sim-controls">
+          <label style="font-size:0.85rem; font-weight:600;">Pass Threshold:</label>
+          <input type="range" class="sim-slider" id="threshold-slider" min="50" max="100" step="1" value="{int(target_thresh)}" oninput="updateThresholdSim(this.value)">
+          <span class="sim-badge" id="sim-thresh-display">{target_thresh}%</span>
+        </div>
+      </div>
+
+      <!-- Clinical Fields Compliance -->
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Clinical Field Standards Compliance</h2>
+        </div>
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>Clinical Field</th>
+                <th>Domain</th>
+                <th>Target</th>
+                <th>Total Records</th>
+                <th>Valid</th>
+                <th>Invalid</th>
+                <th>Missing</th>
+                <th>Score</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {"".join([f'''
+              <tr>
+                <td><strong>{fs.field_name}</strong><br><small style="color:#64748B;">{fs.field_id}</small></td>
+                <td><code>{fs.domain.value}</code></td>
+                <td>{fs.target_threshold}%</td>
+                <td>{fs.total_evaluated:,}</td>
+                <td><span style="color:#10B981; font-weight:600;">{fs.valid_count:,}</span></td>
+                <td><span style="color:#EF4444; font-weight:600;">{fs.invalid_count:,}</span></td>
+                <td><span style="color:#F59E0B; font-weight:600;">{fs.missing_count:,}</span></td>
+                <td><strong>{fs.field_quality_percent}%</strong></td>
+                <td><span class="badge {'badge-pass' if fs.status == ComplianceStatus.PASS else ('badge-warn' if fs.status == ComplianceStatus.WARNING else 'badge-fail')}">{fs.status.value}</span></td>
+              </tr>
+              ''' for fs in rep.field_scores])}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Provider Facility Matrix -->
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Hospital & Facility Quality Matrix</h2>
+        </div>
+        <div class="filter-bar">
+          <input type="text" class="search-input" id="prov-search" placeholder="🔍 Search facility name, EHR, or issue..." oninput="filterProviders()">
+          <select class="select-input" id="ehr-filter" onchange="filterProviders()">
+            <option value="ALL">All EHR Systems</option>
+          </select>
+          <select class="select-input" id="status-filter" onchange="filterProviders()">
+            <option value="ALL">All Statuses</option>
+            <option value="PASS">PASS Only</option>
+            <option value="WARNING">WARNING Only</option>
+            <option value="FAIL">FAIL Only</option>
+          </select>
+        </div>
+        <div class="table-container">
+          <table id="providers-table">
+            <thead>
+              <tr>
+                <th>Facility Name</th>
+                <th>EHR Vendor</th>
+                <th>Records</th>
+                <th>HL7 Disp (%)</th>
+                <th>C-CDA RxNorm (%)</th>
+                <th>Combined P4P (%)</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="providers-tbody">
+              <!-- Rendered via JavaScript -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: CLINICAL KNOWLEDGE GRAPH -->
+    <div id="tab-graph" class="tab-pane">
+      <div class="graph-wrapper">
+        <div id="cy-container">
+          <div class="graph-toolbar">
+            <select class="select-input" id="graph-layout-select" onchange="changeGraphLayout(this.value)">
+              <option value="cose">Force-Directed Layout</option>
+              <option value="breadthfirst">Hierarchical Hierarchy</option>
+              <option value="concentric">Concentric Rings</option>
+              <option value="circle">Circular Layout</option>
+            </select>
+            <select class="select-input" id="graph-category-filter" onchange="filterGraphCategory(this.value)">
+              <option value="ALL">All Node Categories</option>
+              <option value="Federal Regulatory Standard">Federal Standards</option>
+              <option value="Standard Vocabulary">Standard Vocabularies</option>
+              <option value="Health Plan Quality Rubric">Health Plan Rubric</option>
+              <option value="Clinical Quality Rule">Clinical Rules</option>
+              <option value="EHR System Vendor">EHR Vendors</option>
+              <option value="Provider Facility">Provider Facilities</option>
+              <option value="Flagged Local Code Discrepancy">Flagged Local Codes</option>
+              <option value="Regulatory & Rubric Drift">Drift Alerts</option>
+            </select>
+            <button class="btn btn-secondary" onclick="resetGraphView()">🔄 Reset Zoom</button>
+          </div>
+          <div class="graph-legend">
+            <div class="legend-item"><span class="legend-dot" style="background:#2563EB;"></span> Standard (USCDI)</div>
+            <div class="legend-item"><span class="legend-dot" style="background:#0284C7;"></span> Vocabulary (RxNorm/UB04)</div>
+            <div class="legend-item"><span class="legend-dot" style="background:#7C3AED;"></span> Rubric</div>
+            <div class="legend-item"><span class="legend-dot" style="background:#0D9488;"></span> Clinical Rule</div>
+            <div class="legend-item"><span class="legend-dot" style="background:#D97706;"></span> EHR Vendor</div>
+            <div class="legend-item"><span class="legend-dot" style="background:#10B981;"></span> Pass Provider</div>
+            <div class="legend-item"><span class="legend-dot" style="background:#EF4444;"></span> Fail Provider / Violation</div>
+          </div>
+        </div>
+        <div class="graph-sidebar" id="graph-sidebar-info">
+          <h3 style="font-size:1rem; margin-bottom:8px;">Node Inspector</h3>
+          <p style="font-size:0.85rem; color:var(--text-muted);">Click on any node in the knowledge graph to view its lineage, data bindings, and compliance telemetry.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: REGULATORY DRIFT EXPLORER -->
+    <div id="tab-drift" class="tab-pane">
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Regulatory & Health Plan Rubric Drift Analysis</h2>
+        </div>
+        <p style="font-size:0.88rem; color:var(--text-muted); margin-bottom:16px;">
+          Detected discrepancies between active health plan rules, previous periods, and federal USCDI standards.
+        </p>
+        <div id="drift-cards-container">
+          <!-- Rendered via JavaScript -->
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: REMEDIATION & CODE STUDIO -->
+    <div id="tab-remediation" class="tab-pane">
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Provider Remediation Action Plan Generator</h2>
+        </div>
+        <div style="display:flex; gap:12px; align-items:center; margin-bottom:16px;">
+          <label style="font-size:0.88rem; font-weight:600;">Select Facility:</label>
+          <select class="select-input" id="remediation-facility-select" onchange="generateRemediationMemo()">
+            <!-- Populated via JS -->
+          </select>
+        </div>
+        <div id="remediation-memo-output" style="background:#F8FAFC; border:1px solid var(--border); border-radius:8px; padding:16px; font-size:0.88rem;">
+          <!-- Generated via JS -->
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">BigQuery Gold View DDL</h2>
+        </div>
+        <div class="code-box">
+          <button class="copy-btn" onclick="copyText('bq-sql-code')">📋 Copy SQL</button>
+          <pre id="bq-sql-code">{rep.recommended_sql_view or '-- BigQuery DDL will appear here'}</pre>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Looker LookML Semantic Layer</h2>
+        </div>
+        <div class="code-box">
+          <button class="copy-btn" onclick="copyText('lookml-code')">📋 Copy LookML</button>
+          <pre id="lookml-code">{rep.lookml_view_definition or '# LookML view will appear here'}</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Provider Detail Drawer -->
+  <div class="drawer-overlay" id="drawer-overlay" onclick="closeDrawer(event)">
+    <div class="drawer" id="drawer-content" onclick="event.stopPropagation()">
+      <div class="drawer-header">
+        <h3 id="drawer-title" style="font-size:1.1rem;">Facility Details</h3>
+        <button class="close-btn" onclick="closeDrawer()">&times;</button>
+      </div>
+      <div id="drawer-body" style="font-size:0.88rem;"></div>
+    </div>
+  </div>
+
+  <!-- EMBEDDED DATA ISLAND -->
+  <script id="reconciliation-data" type="application/json">
+{json_data_str}
+  </script>
+
+  <!-- APPLICATION JAVASCRIPT -->
+  <script>
+    const APP_DATA = JSON.parse(document.getElementById('reconciliation-data').textContent);
+    let cyInstance = null;
+    let currentPassThreshold = {target_thresh};
+
+    // Initialize application on load
+    document.addEventListener('DOMContentLoaded', () => {{
+      populateEHRFilter();
+      populateRemediationSelect();
+      updateThresholdSim(currentPassThreshold);
+      initCytoscape();
+      renderDriftAlerts();
+      generateRemediationMemo();
+    }});
+
+    // Tab Navigation
+    function switchTab(tabId) {{
+      document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+      document.querySelectorAll('.tab-pane').forEach(pane => pane.classList.remove('active'));
+      event.currentTarget.classList.add('active');
+      document.getElementById(tabId).classList.add('active');
+
+      if (tabId === 'tab-graph' && cyInstance) {{
+        setTimeout(() => {{ cyInstance.resize(); cyInstance.fit(null, 30); }}, 50);
+      }}
+    }}
+
+    // Threshold Simulator
+    function updateThresholdSim(val) {{
+      currentPassThreshold = parseFloat(val);
+      document.getElementById('sim-thresh-display').textContent = val + '%';
+      document.getElementById('threshold-slider').value = val;
+      renderProviders();
+    }}
+
+    // Populate EHR filter dropdown
+    function populateEHRFilter() {{
+      const ehrSelect = document.getElementById('ehr-filter');
+      const ehrs = [...new Set(APP_DATA.report.provider_scores.map(p => p.ehr_system).filter(Boolean))].sort();
+      ehrs.forEach(ehr => {{
+        const opt = document.createElement('option');
+        opt.value = ehr;
+        opt.textContent = ehr;
+        ehrSelect.appendChild(opt);
+      }});
+    }}
+
+    // Render Provider Table with Dynamic Threshold
+    function renderProviders() {{
+      const tbody = document.getElementById('providers-tbody');
+      const search = (document.getElementById('prov-search').value || '').toLowerCase();
+      const ehrFilter = document.getElementById('ehr-filter').value;
+      const statusFilter = document.getElementById('status-filter').value;
+
+      let passCount = 0;
+      let html = '';
+
+      APP_DATA.report.provider_scores.forEach(p => {{
+        // Dynamic status based on threshold simulator
+        const isPass = p.combined_p4p_score >= currentPassThreshold;
+        const currentStatus = isPass ? 'PASS' : (p.combined_p4p_score >= (currentPassThreshold - 10) ? 'WARNING' : 'FAIL');
+        if (isPass) passCount++;
+
+        // Filters
+        if (ehrFilter !== 'ALL' && p.ehr_system !== ehrFilter) return;
+        if (statusFilter !== 'ALL' && currentStatus !== statusFilter) return;
+        if (search && !p.provider_name.toLowerCase().includes(search) && !p.ehr_system.toLowerCase().includes(search) && !p.provider_id.toLowerCase().includes(search)) return;
+
+        const badgeClass = currentStatus === 'PASS' ? 'badge-pass' : (currentStatus === 'WARNING' ? 'badge-warn' : 'badge-fail');
+        const scoreColor = isPass ? '#10B981' : '#EF4444';
+
+        html += `
+          <tr>
+            <td><strong>${{p.provider_name}}</strong><br><small style="color:#64748B;">ID: ${{p.provider_id}} &bull; ${{p.facility_type}}</small></td>
+            <td><span class="tag-ehr">${{p.ehr_system}}</span></td>
+            <td>${{p.total_records.toLocaleString()}}</td>
+            <td><strong>${{p.hl7_disposition_score}}%</strong></td>
+            <td><strong>${{p.ccda_rxnorm_score}}%</strong></td>
+            <td><strong style="color:${{scoreColor}}; font-size:1.05rem;">${{p.combined_p4p_score}}%</strong></td>
+            <td><span class="badge ${{badgeClass}}">${{currentStatus}}</span></td>
+            <td><button class="btn btn-secondary" style="padding:4px 8px; font-size:0.75rem;" onclick="openDrawer('${{p.provider_id}}')">🔍 Inspect</button></td>
+          </tr>
+        `;
+      }});
+
+      tbody.innerHTML = html || '<tr><td colspan="8" style="text-align:center; color:#64748B; padding:20px;">No provider facilities matching filter criteria.</td></tr>';
+
+      // Update KPI Tiles
+      const totalProviders = APP_DATA.report.provider_scores.length || 1;
+      const passRate = ((passCount / totalProviders) * 100).toFixed(1);
+      document.getElementById('kpi-passing-val').innerHTML = `${{passCount}} <span style="font-size:1rem; color:#64748B;">/ ${{totalProviders}}</span>`;
+      document.getElementById('kpi-pass-rate-sub').textContent = `${{passRate}}% Facility Pass Rate`;
+    }}
+
+    function filterProviders() {{
+      renderProviders();
+    }}
+
+    // Cytoscape Knowledge Graph Setup
+    function initCytoscape() {{
+      const container = document.getElementById('cy-container');
+      if (!window.cytoscape) {{
+        container.innerHTML = '<div style="padding:40px; text-align:center; color:#64748B;">Knowledge Graph renderer loaded in fallback mode.</div>';
+        return;
+      }}
+
+      const elements = [];
+      APP_DATA.graph.nodes.forEach(n => {{
+        elements.push({{
+          data: {{
+            id: n.id,
+            label: n.label,
+            category: n.category,
+            type: n.type,
+            color: n.color || '#3B82F6',
+            raw: n
+          }}
+        }});
+      }});
+
+      APP_DATA.graph.edges.forEach(e => {{
+        elements.push({{
+          data: {{
+            id: e.id,
+            source: e.source,
+            target: e.target,
+            label: e.label,
+            relation: e.relation
+          }}
+        }});
+      }});
+
+      cyInstance = cytoscape({{
+        container: container,
+        elements: elements,
+        style: [
+          {{
+            selector: 'node',
+            style: {{
+              'label': 'data(label)',
+              'background-color': 'data(color)',
+              'color': '#0F172A',
+              'font-size': '10px',
+              'text-valign': 'bottom',
+              'text-margin-y': 4,
+              'width': 26,
+              'height': 26,
+              'border-width': 2,
+              'border-color': '#FFFFFF'
+            }}
+          }},
+          {{
+            selector: 'node[type = "standard"]',
+            style: {{ 'width': 38, 'height': 38, 'shape': 'diamond', 'font-size': '11px', 'font-weight': 'bold' }}
+          }},
+          {{
+            selector: 'node[type = "rubric"]',
+            style: {{ 'width': 42, 'height': 42, 'shape': 'hexagon', 'font-size': '12px', 'font-weight': 'bold' }}
+          }},
+          {{
+            selector: 'node[type = "violation"]',
+            style: {{ 'width': 22, 'height': 22, 'shape': 'triangle', 'background-color': '#DC2626' }}
+          }},
+          {{
+            selector: 'edge',
+            style: {{
+              'width': 1.5,
+              'line-color': '#CBD5E1',
+              'target-arrow-color': '#94A3B8',
+              'target-arrow-shape': 'triangle',
+              'curve-style': 'bezier',
+              'font-size': '8px',
+              'color': '#64748B',
+              'text-rotation': 'autorotate'
+            }}
+          }},
+          {{
+            selector: ':selected',
+            style: {{
+              'border-width': 4,
+              'border-color': '#2563EB',
+              'line-color': '#2563EB',
+              'target-arrow-color': '#2563EB',
+              'width': 2.5
+            }}
+          }}
+        ],
+        layout: {{
+          name: 'cose',
+          animate: false,
+          idealEdgeLength: 60,
+          nodeOverlap: 20
+        }}
+      }});
+
+      cyInstance.on('tap', 'node', function(evt) {{
+        const node = evt.target;
+        showNodeDetails(node.data('raw'));
+      }});
+    }}
+
+    function showNodeDetails(n) {{
+      const side = document.getElementById('graph-sidebar-info');
+      let detailsHtml = `
+        <div style="border-bottom:1px solid var(--border); padding-bottom:10px; margin-bottom:12px;">
+          <span class="badge" style="background:${{n.color || '#3B82F6'}}; color:white;">${{n.category}}</span>
+          <h4 style="font-size:1.1rem; margin-top:8px;">${{n.label}}</h4>
+        </div>
+      `;
+
+      if (n.type === 'provider') {{
+        detailsHtml += `
+          <p><strong>EHR Vendor:</strong> ${{n.ehr_system}}</p>
+          <p><strong>Combined P4P Score:</strong> ${{n.combined_p4p_score}}%</p>
+          <p><strong>HL7 Disposition:</strong> ${{n.hl7_disposition_score}}%</p>
+          <p><strong>C-CDA RxNorm:</strong> ${{n.ccda_rxnorm_score}}%</p>
+          <p><strong>Records Scored:</strong> ${{n.total_records.toLocaleString()}}</p>
+          <div style="margin-top:10px;">
+            <strong>Non-Compliant Codes Detected:</strong>
+            <ul style="margin-left:16px; margin-top:4px; font-size:0.82rem; color:#EF4444;">
+              ${{(n.non_standard_codes || []).map(c => `<li><code>${{c}}</code></li>`).join('') || '<li>None</li>'}}
+            </ul>
+          </div>
+        `;
+      }} else if (n.type === 'violation') {{
+        detailsHtml += `
+          <p><strong>Flagged Invalid Code:</strong> <code>${{n.code_value}}</code></p>
+          <p><strong>Submitted by:</strong> ${{n.source_provider}}</p>
+          <p><strong>EHR System:</strong> ${{n.ehr_vendor}}</p>
+          <p style="margin-top:8px; color:#DC2626;"><strong>Action:</strong> Remap local EHR code to standard RxNorm CUI or UB-04 code.</p>
+        `;
+      }} else if (n.type === 'clinical_rule') {{
+        detailsHtml += `
+          <p><strong>Domain:</strong> <code>${{n.domain}}</code></p>
+          <p><strong>Quality Percent:</strong> ${{n.quality_percent}}% (Target: ${{n.target_threshold}}%)</p>
+          <p><strong>Valid Records:</strong> ${{n.valid_count?.toLocaleString()}}</p>
+          <p><strong>Invalid Records:</strong> ${{n.invalid_count?.toLocaleString()}}</p>
+        `;
+      }} else if (n.type === 'drift') {{
+        detailsHtml += `
+          <p><strong>Severity:</strong> <span class="badge badge-fail">${{n.severity}}</span></p>
+          <p><strong>Description:</strong> ${{n.description}}</p>
+          <p><strong>Recommended Action:</strong> ${{n.recommended_action}}</p>
+        `;
+      }} else {{
+        detailsHtml += `<p style="color:var(--text-muted);">${{n.description || 'Standard ontology node'}}</p>`;
+      }}
+
+      side.innerHTML = detailsHtml;
+    }}
+
+    function changeGraphLayout(layoutName) {{
+      if (!cyInstance) return;
+      cyInstance.layout({{ name: layoutName, animate: true }}).run();
+    }}
+
+    function filterGraphCategory(cat) {{
+      if (!cyInstance) return;
+      if (cat === 'ALL') {{
+        cyInstance.elements().show();
+      }} else {{
+        cyInstance.elements().hide();
+        cyInstance.nodes().filter(n => n.data('category') === cat).show().neighborhood().show();
+      }}
+    }}
+
+    function resetGraphView() {{
+      if (!cyInstance) return;
+      cyInstance.fit(null, 30);
+    }}
+
+    // Render Drift Alerts
+    function renderDriftAlerts() {{
+      const container = document.getElementById('drift-cards-container');
+      if (!APP_DATA.report.drift_alerts || APP_DATA.report.drift_alerts.length === 0) {{
+        container.innerHTML = '<div style="padding:20px; background:#D1FAE5; color:#065F46; border-radius:6px;">✅ No drift detected. All rules conform to active USCDI and rubric standards.</div>';
+        return;
+      }}
+
+      let html = '';
+      APP_DATA.report.drift_alerts.forEach((d, idx) => {{
+        const isCrit = d.severity === 'CRITICAL' || d.severity === 'HIGH';
+        html += `
+          <div class="drift-alert-card ${{isCrit ? '' : 'warn'}}">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong style="color:${{isCrit ? '#991B1B' : '#92400E'}};">[${{d.severity}}] ${{d.title}}</strong>
+              <span class="badge" style="background:${{isCrit ? '#FEE2E2' : '#FEF3C7'}}; color:${{isCrit ? '#991B1B' : '#92400E'}};">${{d.drift_type}}</span>
+            </div>
+            <p style="margin:6px 0; font-size:0.88rem; color:#334155;">${{d.description}}</p>
+            <div style="font-size:0.82rem; color:#1E293B; background:rgba(255,255,255,0.7); padding:8px; border-radius:4px; margin-top:6px;">
+              <strong>Recommended Action:</strong> ${{d.recommended_action}}
+            </div>
+          </div>
+        `;
+      }});
+      container.innerHTML = html;
+    }}
+
+    // Remediation Generator
+    function populateRemediationSelect() {{
+      const sel = document.getElementById('remediation-facility-select');
+      APP_DATA.report.provider_scores.forEach(p => {{
+        const opt = document.createElement('option');
+        opt.value = p.provider_id;
+        opt.textContent = `${{p.provider_name}} (${{p.status}}) - ${{p.combined_p4p_score}}%`;
+        sel.appendChild(opt);
+      }});
+    }}
+
+    function generateRemediationMemo() {{
+      const provId = document.getElementById('remediation-facility-select').value;
+      const prov = APP_DATA.report.provider_scores.find(p => p.provider_id === provId);
+      if (!prov) return;
+
+      const output = document.getElementById('remediation-memo-output');
+      const flaggedCodesList = prov.non_standard_codes_detected.length > 0 
+        ? prov.non_standard_codes_detected.map(c => `  - Flagged EHR local code: <code>${{c}}</code> -> Remap to standard RxNorm or UB-04 code`).join('<br>')
+        : '  - No unmapped code tokens detected; verify message completeness and segment delimiters.';
+
+      output.innerHTML = `
+        <h4 style="margin-bottom:8px; color:#1E293B;">EHR Remediation Action Item: ${{prov.provider_name}} (ID: ${{prov.provider_id}})</h4>
+        <p><strong>EHR Vendor Platform:</strong> <span class="tag-ehr">${{prov.ehr_system}}</span> &bull; <strong>Current Score:</strong> ${{prov.combined_p4p_score}}% (${{prov.status}})</p>
+        <hr style="margin:10px 0; border:none; border-top:1px solid #CBD5E1;">
+        <p><strong>Primary Deficiencies:</strong></p>
+        <div style="color:#DC2626; margin:6px 0;">${{prov.non_compliant_reasons.join('<br>') || 'None'}}</div>
+        <p style="margin-top:10px;"><strong>Terminology Remediation Instructions:</strong></p>
+        <div style="background:white; padding:10px; border-radius:4px; border:1px solid #E2E8F0; margin-top:4px;">
+          ${{flaggedCodesList}}
+        </div>
+      `;
+    }}
+
+    // Drawer functions
+    function openDrawer(providerId) {{
+      const prov = APP_DATA.report.provider_scores.find(p => p.provider_id === providerId);
+      if (!prov) return;
+
+      document.getElementById('drawer-title').textContent = prov.provider_name;
+      document.getElementById('drawer-body').innerHTML = `
+        <div style="margin-bottom:16px;">
+          <p><strong>Provider ID:</strong> <code>${{prov.provider_id}}</code></p>
+          <p><strong>Facility Type:</strong> ${{prov.facility_type}}</p>
+          <p><strong>EHR Platform:</strong> <span class="tag-ehr">${{prov.ehr_system}}</span></p>
+          <p><strong>Total Audited Records:</strong> ${{prov.total_records.toLocaleString()}} (HL7: ${{prov.hl7_records}}, CCDA: ${{prov.ccda_records}})</p>
+        </div>
+        <div style="background:#F8FAFC; padding:12px; border-radius:6px; margin-bottom:16px;">
+          <p><strong>HL7 Disposition Quality:</strong> ${{prov.hl7_disposition_score}}%</p>
+          <p><strong>C-CDA RxNorm Quality:</strong> ${{prov.ccda_rxnorm_score}}%</p>
+          <p style="font-size:1.1rem; margin-top:4px;"><strong>Composite P4P Score:</strong> <span style="color:${{prov.combined_p4p_score >= currentPassThreshold ? '#10B981' : '#EF4444'}};">${{prov.combined_p4p_score}}%</span></p>
+        </div>
+        <h4 style="margin-bottom:6px;">Non-Compliance Root Causes:</h4>
+        <ul style="margin-left:18px; margin-bottom:16px; color:#EF4444;">
+          ${{prov.non_compliant_reasons.map(r => `<li>${{r}}</li>`).join('') || '<li>All quality targets met.</li>'}}
+        </ul>
+        <h4 style="margin-bottom:6px;">Detected Non-Standard Codes:</h4>
+        <div style="margin-bottom:16px;">
+          ${{prov.non_standard_codes_detected.map(c => `<code>${{c}}</code> `).join('') || '<span style="color:#10B981;">No invalid codes</span>'}}
+        </div>
+      `;
+      document.getElementById('drawer-overlay').style.display = 'flex';
+    }}
+
+    function closeDrawer() {{
+      document.getElementById('drawer-overlay').style.display = 'none';
+    }}
+
+    // Export Helpers
+    function exportData(format) {{
+      if (format === 'json') {{
+        const blob = new Blob([JSON.stringify(APP_DATA.report, null, 2)], {{ type: 'application/json' }});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `scorecard_${{APP_DATA.report.plan_name.toLowerCase().replace(/\\s+/g, '_')}}_${{APP_DATA.report.evaluated_period}}.json`;
+        a.click();
+      }} else if (format === 'csv') {{
+        let csv = "Provider ID,Provider Name,EHR System,Combined Score (%),HL7 Score (%),CCDA Score (%),Status\\n";
+        APP_DATA.report.provider_scores.forEach(p => {{
+          csv += `"${{p.provider_id}}","${{p.provider_name}}","${{p.ehr_system}}",${{p.combined_p4p_score}},${{p.hl7_disposition_score}},${{p.ccda_rxnorm_score}},"${{p.status}}"\\n`;
+        }});
+        const blob = new Blob([csv], {{ type: 'text/csv' }});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `scorecard_${{APP_DATA.report.plan_name.toLowerCase().replace(/\\s+/g, '_')}}_${{APP_DATA.report.evaluated_period}}.csv`;
+        a.click();
+      }}
+    }}
+
+    function copyText(elemId) {{
+      const text = document.getElementById(elemId).textContent;
+      navigator.clipboard.writeText(text).then(() => {{
+        alert('Copied to clipboard!');
+      }});
+    }}
+  </script>
+</body>
+</html>
+"""
+        return html

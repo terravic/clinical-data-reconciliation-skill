@@ -63,13 +63,13 @@ def cmd_scan(args):
         previous_rubric=previous_rubric,
     )
 
-    scorecard = ScorecardGenerator(report)
+    scorecard = ScorecardGenerator(report, rubric=rubric, uscdi_spec=uscdi_spec)
     out_dir = Path(args.out_dir)
     saved = scorecard.save_all(out_dir, base_name=f"scorecard_{rubric.plan_id.lower()}_{args.period.replace('-', '_')}")
 
     print("\n" + scorecard.to_markdown())
     print("=" * 80)
-    print("Scorecard Artifacts Saved:")
+    print("Scorecard & Canvas Artifacts Saved:")
     for k, v in saved.items():
         print(f"  - [{k.upper()}]: {v}")
     print("=" * 80)

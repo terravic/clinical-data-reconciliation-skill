@@ -3,13 +3,14 @@ name: clinical-data-reconciliation
 description: >-
   Automate monthly clinical data reconciliation, health plan Pay-for-Performance (P4P) quality scoring,
   HL7v2 discharge disposition validation, C-CDA RxNorm medication auditing, regulatory drift detection
-  (USCDI v2/v3), BigQuery Gold view DDL generation, and Looker semantic layer synchronization.
+  (USCDI v2/v3), BigQuery Gold view DDL generation, Looker semantic layer synchronization,
+  and interactive Canvas UI dashboards with Clinical Knowledge Graphs.
   Replaces legacy manual Excel VBA macro workflows with automated BigQuery and Python reconciliation pipelines.
 ---
 
 # Clinical Data Reconciliation & P4P Quality Scoring Skill
 
-This skill automates the extraction, validation, reconciliation, and reporting of monthly clinical data quality rules. It replaces manual, error-prone legacy processes (such as running CSV extracts through VBA-macro-enabled Excel workbooks) with robust, automated, cloud-native validation pipelines on Google Cloud (BigQuery, Cloud Storage, Looker) and local Python execution engines.
+This skill automates the extraction, validation, reconciliation, and reporting of monthly clinical data quality rules. It replaces manual, error-prone legacy processes (such as running CSV extracts through VBA-macro-enabled Excel workbooks) with robust, automated, cloud-native validation pipelines on Google Cloud (BigQuery, Cloud Storage, Looker), local Python execution engines, and **interactive Canvas UI dashboards with Clinical Knowledge Graph visualizers**.
 
 --------------------------------------------------------------------------------
 
@@ -17,17 +18,19 @@ This skill automates the extraction, validation, reconciliation, and reporting o
 
 Activate this skill when you need to:
 - **Reconcile Monthly Clinical Quality Data**: Audit incoming batches of HL7v2 messages or C-CDA documents against health plan quality rubrics or federal standards.
+- **Generate Interactive Canvas UI Dashboards**: Render standalone single-page visual scorecards with interactive "What-If" threshold sliders, facility search/filters, and discrepancy inspection drawers.
+- **Explore Clinical Knowledge Graphs**: Visualize network relationships connecting federal standards (USCDI v2/v3), standard vocabularies (RxNorm, UB-04 Table 0112), health plan rubric rules, hospital facilities, EHR vendors (Epic, Cerner, MEDITECH), and detected non-compliant local codes.
 - **Evaluate HL7v2 Discharge Dispositions**: Check whether PV1-36 discharge disposition fields are correctly populated against approved code sets (HL7 Table 0112 / UB-04).
 - **Audit C-CDA Medication Standards**: Audit medication entries to ensure standard RxNorm terminology (OID `2.16.840.1.113883.6.88` / RxCUI) is used rather than proprietary local EHR codes.
 - **Detect Regulatory & Rubric Drift**: Identify discrepancies when health plans modify acceptable code lists, change pass thresholds, or transition between USCDI specifications (e.g., USCDI v2 to USCDI v3).
-- **Flag Non-Compliant Data Sources**: Pinpoint specific hospitals, clinics, or EHR vendors (Epic, Cerner, MEDITECH, legacy EHRs) submitting invalid or unmapped clinical payloads.
+- **Generate Provider Remediation Action Plans**: Automatically compile remediation memos for hospital interface engineering teams detailing exact non-standard codes and target RxNorm/UB-04 mappings.
 - **Generate BigQuery SQL & Gold Tier Views**: Create or update BigQuery standard SQL validation queries, CTE aggregations, and versioned `CREATE OR REPLACE VIEW` DDLs for Gold datasets.
 - **Sync Looker Semantic Layer**: Generate or update LookML view (`.view.lkml`) and explore (`.model.lkml`) definitions for self-service BI dashboards without data duplication.
 - **Migrate Legacy Excel VBA Macros**: Ingest and convert legacy VBA macro formulas into modern declarative YAML/JSON rubric specifications.
 
 --------------------------------------------------------------------------------
 
-## 2. Core Architecture & Modules
+## 2. Core Architecture & Canvas UI Integration
 
 ```
  ┌─────────────────────────────────────────────────────────────────────────────┐
@@ -53,17 +56,20 @@ Activate this skill when you need to:
  │  [Module D: Self-Correction & SQL View Updates]                             │
  │  • BigQuery Gold DDL generator • Historical version matrix management       │
  │                                                                             │
- │  [Module E: Downstream Visualization Orchestration]                         │
- │  • Scorecards (JSON/CSV/MD/HTML) • Looker LookML semantic layer sync        │
+ │  [Module E: Canvas UI & Knowledge Graph Orchestration]                      │
+ │  • Interactive Canvas HTML dashboard • Cytoscape.js Clinical Knowledge Graph│
+ │  • What-If Threshold Simulator • Provider Remediation Studio • LookML Sync  │
  └──────────────────────────────────────┬──────────────────────────────────────┘
                                         │
                                         ▼
  ┌─────────────────────────────────────────────────────────────────────────────┐
  │                             Actionable Outputs                              │
- │   • Executive & Provider Scorecards (Interactive HTML, Markdown, CSV, JSON) │
+ │   • Interactive Canvas HTML Dashboard (`scorecard_plan-alpha_2026_01.html`)  │
+ │   • Clinical Knowledge Graph JSON Model (`..._knowledge_graph.json`)        │
+ │   • Multi-Format Scorecards (JSON, CSV, Executive Markdown)                 │
  │   • BigQuery Gold Tier Views (`v_gold_clinical_quality_scores_YYYY_MM`)    │
  │   • LookML Semantic Layer (`clinical_quality_scores.view.lkml`)             │
- │   • Provider Remediation Action Plans & Flagged Local Code Distributions    │
+ │   • Automated Provider Remediation Action Plans & Interface Memos           │
  └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -73,7 +79,7 @@ Activate this skill when you need to:
 
 When an agent is asked to perform reconciliation tasks, follow these standardized workflows:
 
-### Workflow 1: Complete Month-End Quality Scan & Scorecard Compilation
+### Workflow 1: Complete Month-End Quality Scan & Canvas Dashboard Compilation
 1. **Locate or Ask for Inputs**:
    - Health Plan Rubric (`.yaml` or `.json` file in `synthetic_data/rulesets/` or user path).
    - HL7v2 parsed dataset (`.json` or `.csv`).
@@ -82,12 +88,19 @@ When an agent is asked to perform reconciliation tasks, follow these standardize
 2. **Execute Ingestion & Scoring Engine**:
    - Run CLI command:
      ```bash
-     python3 -m clinical_reconciliation.cli scan        --rubric synthetic_data/rulesets/health_plan_alpha_2026_p4p.yaml        --hl7 synthetic_data/bronze_silver/hl7v2_messages.json        --ccda synthetic_data/bronze_silver/ccda_documents.json        --uscdi synthetic_data/rulesets/uscdi_v3_spec.json        --period 2026-01        --out-dir ./output_scorecards
+     python3 -m clinical_reconciliation.cli scan \
+       --rubric synthetic_data/rulesets/health_plan_alpha_2026_p4p.yaml \
+       --hl7 synthetic_data/bronze_silver/hl7v2_messages.json \
+       --ccda synthetic_data/bronze_silver/ccda_documents.json \
+       --uscdi synthetic_data/rulesets/uscdi_v3_spec.json \
+       --period 2026-01 \
+       --out-dir ./output_scorecards
      ```
 3. **Analyze Results & Present to User**:
    - Present the Markdown summary table.
    - Highlight Overall P4P Score, Passing vs Failing facilities, and root causes for failures.
-   - Provide clickable links to generated HTML, CSV, and JSON scorecard artifacts.
+   - Provide clickable links to the generated interactive Canvas HTML dashboard (`.html`), Knowledge Graph (`.json`), CSV, and JSON scorecard artifacts.
+   - In Canvas environments (Gemini Enterprise App, Spark, Antigravity), point the user to the interactive dashboard in the Canvas iframe preview.
 
 ---
 
@@ -98,7 +111,10 @@ When an agent is asked to perform reconciliation tasks, follow these standardize
 2. **Execute Drift Analysis**:
    - Run CLI command:
      ```bash
-     python3 -m clinical_reconciliation.cli drift        --rubric synthetic_data/rulesets/health_plan_alpha_2026_p4p.yaml        --compare-rubric synthetic_data/rulesets/health_plan_alpha_2026_p4p_v2_updated.yaml        --uscdi synthetic_data/rulesets/uscdi_v3_spec.json
+     python3 -m clinical_reconciliation.cli drift \
+       --rubric synthetic_data/rulesets/health_plan_alpha_2026_p4p.yaml \
+       --compare-rubric synthetic_data/rulesets/health_plan_alpha_2026_p4p_v2_updated.yaml \
+       --uscdi synthetic_data/rulesets/uscdi_v3_spec.json
      ```
 3. **Draft Change Management Report**:
    - Summarize code list additions/deletions, threshold changes, and vocabulary upgrades.
@@ -110,7 +126,13 @@ When an agent is asked to perform reconciliation tasks, follow these standardize
 1. **Generate DDL Query**:
    - Run CLI command:
      ```bash
-     python3 -m clinical_reconciliation.cli generate-sql        --rubric synthetic_data/rulesets/health_plan_alpha_2026_p4p.yaml        --project-id my-healthcare-gcp-project        --dataset-silver clinical_silver        --dataset-gold clinical_gold        --period 2026-01        --out-file ./output_scorecards/v_gold_clinical_quality_scores.sql
+     python3 -m clinical_reconciliation.cli generate-sql \
+       --rubric synthetic_data/rulesets/health_plan_alpha_2026_p4p.yaml \
+       --project-id my-healthcare-gcp-project \
+       --dataset-silver clinical_silver \
+       --dataset-gold clinical_gold \
+       --period 2026-01 \
+       --out-file ./output_scorecards/v_gold_clinical_quality_scores.sql
      ```
 2. **Review Generated SQL**:
    - Confirm standard CTE structure (`hl7_summary`, `ccda_summary`, `FULL OUTER JOIN`).
@@ -122,7 +144,13 @@ When an agent is asked to perform reconciliation tasks, follow these standardize
 1. **Generate LookML Files**:
    - Run CLI command:
      ```bash
-     python3 -m clinical_reconciliation.cli sync-looker        --rubric synthetic_data/rulesets/health_plan_alpha_2026_p4p.yaml        --project-id my-healthcare-gcp-project        --dataset-gold clinical_gold        --connection bigquery_clinical_dw        --period 2026-01        --out-dir ./output_lookml
+     python3 -m clinical_reconciliation.cli sync-looker \
+       --rubric synthetic_data/rulesets/health_plan_alpha_2026_p4p.yaml \
+       --project-id my-healthcare-gcp-project \
+       --dataset-gold clinical_gold \
+       --connection bigquery_clinical_dw \
+       --period 2026-01 \
+       --out-dir ./output_lookml
      ```
 2. **Deploy LookML**:
    - View generated `clinical_quality_scores.view.lkml` and `clinical_data_reconciliation.model.lkml`.
@@ -134,7 +162,9 @@ When an agent is asked to perform reconciliation tasks, follow these standardize
 1. **Convert Macro Logic**:
    - Run CLI command:
      ```bash
-     python3 -m clinical_reconciliation.cli migrate-vba        --legacy-file synthetic_data/rulesets/legacy_vba_ruleset_macro_export.json        --out-file ./synthetic_data/rulesets/migrated_rubric.yaml
+     python3 -m clinical_reconciliation.cli migrate-vba \
+       --legacy-file synthetic_data/rulesets/legacy_vba_ruleset_macro_export.json \
+       --out-file ./synthetic_data/rulesets/migrated_rubric.yaml
      ```
 2. **Validate Declarative Spec**:
    - Inspect converted YAML rubric and verify target columns and code lists.
@@ -150,6 +180,8 @@ from clinical_reconciliation import (
     RuleIngestionEngine,
     ClinicalDataReconciler,
     ScorecardGenerator,
+    ClinicalKnowledgeGraphBuilder,
+    CanvasDashboardGenerator,
     BigQueryViewUpdater,
     LookerSemanticLayerSync,
     DriftDetector,
@@ -167,15 +199,19 @@ report = reconciler.reconcile(
     evaluated_period="2026-01"
 )
 
-# 3. Export Scorecards
-scorecard = ScorecardGenerator(report)
+# 3. Export Scorecards, Knowledge Graph & Canvas Dashboard
+scorecard = ScorecardGenerator(report, rubric=rubric, uscdi_spec=uscdi)
 artifacts = scorecard.save_all(output_dir="./output_scorecards")
 
-# 4. Generate BigQuery Gold View DDL
+# 4. Access Knowledge Graph Programmatically
+graph = ClinicalKnowledgeGraphBuilder.build_graph(report, rubric, uscdi)
+print(f"Total Graph Nodes: {graph['summary_stats']['total_nodes']}")
+
+# 5. Generate BigQuery Gold View DDL
 bq_updater = BigQueryViewUpdater(project_id="my-gcp-project")
 ddl = bq_updater.generate_gold_view_ddl(rubric=rubric, transaction_month="2026-01")
 
-# 5. Generate LookML Definitions
+# 6. Generate LookML Definitions
 looker = LookerSemanticLayerSync(connection_name="bigquery_clinical_dw")
 view_lkml = looker.generate_lookml_view(rubric=rubric)
 ```

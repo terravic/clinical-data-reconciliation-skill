@@ -2,214 +2,1918 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Clinical Data Reconciliation Dashboard - Alpha Care Advantage Health Plan</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Clinical Data Reconciliation Canvas Dashboard - Alpha Care Advantage Health Plan</title>
+  <!-- Cytoscape for interactive Knowledge Graph Visualization -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.28.1/cytoscape.min.js"></script>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #F3F4F6; margin: 0; padding: 24px; color: #1F2937; }
-    .container { max-width: 1300px; margin: 0 auto; }
-    .header { background: #1E293B; color: white; padding: 24px 32px; border-radius: 12px; margin-bottom: 24px; display: flex; justify-content: space-between; align-items: center; }
-    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px; }
-    .card { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
-    .card-title { font-size: 0.85em; color: #6B7280; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; margin-bottom: 6px; }
-    .card-value { font-size: 2em; font-weight: 700; color: #111827; }
-    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
-    th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid #E5E7EB; }
-    th { background: #F9FAFB; font-weight: 600; font-size: 0.85em; color: #4B5563; text-transform: uppercase; }
-    .badge { display: inline-block; padding: 4px 10px; border-radius: 9999px; font-size: 0.75em; font-weight: 700; }
-    .badge-pass { background: #D1FAE5; color: #065F46; }
-    .badge-warn { background: #FEF3C7; color: #92400E; }
-    .badge-fail { background: #FEE2E2; color: #991B1B; }
-    .tag-ehr { background: #EEF2FF; color: #3730A3; padding: 2px 8px; border-radius: 4px; font-size: 0.8em; font-weight: 500; }
-    code { background: #F3F4F6; padding: 2px 4px; border-radius: 4px; font-family: monospace; font-size: 0.9em; }
+    :root {
+      --primary: #2563EB;
+      --primary-dark: #1E40AF;
+      --bg: #F8FAFC;
+      --card-bg: #FFFFFF;
+      --text: #0F172A;
+      --text-muted: #64748B;
+      --border: #E2E8F0;
+      --pass: #10B981;
+      --pass-bg: #D1FAE5;
+      --warn: #F59E0B;
+      --warn-bg: #FEF3C7;
+      --fail: #EF4444;
+      --fail-bg: #FEE2E2;
+      --purple: #7C3AED;
+      --purple-bg: #EDE9FE;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 16px 20px;
+    }
+    .app-container { max-width: 1440px; margin: 0 auto; }
+    
+    /* Header Bar */
+    .top-header {
+      background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
+      color: white;
+      padding: 20px 24px;
+      border-radius: 12px;
+      margin-bottom: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.15);
+    }
+    .header-title h1 { font-size: 1.4rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .header-title p { font-size: 0.85rem; color: #94A3B8; margin-top: 4px; }
+    .header-actions { display: flex; gap: 10px; align-items: center; }
+    .btn {
+      padding: 8px 14px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: all 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn-primary { background: var(--primary); color: white; }
+    .btn-primary:hover { background: var(--primary-dark); }
+    .btn-outline { background: rgba(255,255,255,0.1); color: white; border-color: rgba(255,255,255,0.2); }
+    .btn-outline:hover { background: rgba(255,255,255,0.2); }
+    .btn-secondary { background: #E2E8F0; color: #334155; }
+    .btn-secondary:hover { background: #CBD5E1; }
+
+    /* Navigation Tabs */
+    .nav-tabs {
+      display: flex;
+      gap: 8px;
+      border-bottom: 2px solid var(--border);
+      margin-bottom: 20px;
+      padding-bottom: 2px;
+    }
+    .tab-btn {
+      padding: 10px 18px;
+      background: none;
+      border: none;
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      cursor: pointer;
+      border-radius: 8px 8px 0 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: all 0.15s;
+    }
+    .tab-btn.active {
+      color: var(--primary);
+      border-bottom: 3px solid var(--primary);
+      background: white;
+      margin-bottom: -4px;
+    }
+    .tab-btn:hover:not(.active) { color: var(--text); background: rgba(0,0,0,0.03); }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    /* KPI Grid */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+    .kpi-card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px 20px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+      position: relative;
+    }
+    .kpi-label { font-size: 0.75rem; text-transform: uppercase; font-weight: 700; color: var(--text-muted); letter-spacing: 0.05em; }
+    .kpi-val { font-size: 1.9rem; font-weight: 800; margin: 4px 0 2px 0; color: var(--text); }
+    .kpi-sub { font-size: 0.8rem; color: var(--text-muted); }
+
+    /* Simulator Bar */
+    .simulator-box {
+      background: #EFF6FF;
+      border: 1px solid #BFDBFE;
+      border-radius: 10px;
+      padding: 16px 20px;
+      margin-bottom: 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .sim-info h3 { font-size: 0.95rem; color: #1E40AF; }
+    .sim-info p { font-size: 0.8rem; color: #3B82F6; }
+    .sim-controls { display: flex; align-items: center; gap: 12px; }
+    .sim-slider { width: 180px; accent-color: var(--primary); cursor: pointer; }
+    .sim-badge { font-size: 1.1rem; font-weight: 800; color: #1E40AF; min-width: 55px; }
+
+    /* Cards & Tables */
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+      margin-bottom: 20px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }
+    .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .card-title { font-size: 1.05rem; font-weight: 700; color: var(--text); }
+    .table-container { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.88rem; }
+    th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+    th { background: #F8FAFC; color: #475569; font-weight: 600; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em; }
+    tr:hover td { background: #F8FAFC; }
+
+    /* Badges & Tags */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 8px;
+      border-radius: 9999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+    }
+    .badge-pass { background: var(--pass-bg); color: #065F46; }
+    .badge-warn { background: var(--warn-bg); color: #92400E; }
+    .badge-fail { background: var(--fail-bg); color: #991B1B; }
+    .tag-ehr { background: #EEF2FF; color: #4338CA; padding: 2px 6px; border-radius: 4px; font-weight: 600; font-size: 0.78rem; }
+    code { background: #F1F5F9; padding: 2px 5px; border-radius: 4px; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 0.85em; color: #0F172A; }
+
+    /* Filters Bar */
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    .search-input, .select-input {
+      padding: 7px 12px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.85rem;
+      outline: none;
+    }
+    .search-input:focus, .select-input:focus { border-color: var(--primary); }
+    .search-input { min-width: 220px; flex-grow: 1; }
+
+    /* Knowledge Graph Layout */
+    .graph-wrapper {
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 16px;
+      height: 620px;
+    }
+    #cy-container {
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      width: 100%;
+      height: 100%;
+      position: relative;
+    }
+    .graph-sidebar {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      overflow-y: auto;
+      height: 100%;
+    }
+    .graph-toolbar {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      z-index: 10;
+      background: rgba(255,255,255,0.92);
+      backdrop-filter: blur(4px);
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      display: flex;
+      gap: 8px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+    }
+    .graph-legend {
+      position: absolute;
+      bottom: 12px;
+      left: 12px;
+      z-index: 10;
+      background: rgba(255,255,255,0.92);
+      backdrop-filter: blur(4px);
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      font-size: 0.75rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      max-width: 480px;
+    }
+    .legend-item { display: flex; align-items: center; gap: 5px; }
+    .legend-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+    /* Drift Explorer */
+    .drift-alert-card {
+      border-left: 4px solid var(--fail);
+      background: #FFF5F5;
+      padding: 14px 18px;
+      border-radius: 6px;
+      margin-bottom: 12px;
+    }
+    .drift-alert-card.warn { border-left-color: var(--warn); background: #FFFDF5; }
+
+    /* Remediation Sandbox & Code Box */
+    .code-box {
+      background: #0F172A;
+      color: #E2E8F0;
+      padding: 16px;
+      border-radius: 8px;
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-size: 0.85rem;
+      overflow-x: auto;
+      white-space: pre;
+      position: relative;
+    }
+    .copy-btn {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      background: rgba(255,255,255,0.15);
+      color: white;
+      border: none;
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: rgba(255,255,255,0.3); }
+
+    /* Drawer / Modal */
+    .drawer-overlay {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0,0,0,0.4);
+      display: none;
+      justify-content: flex-end;
+      z-index: 1000;
+    }
+    .drawer {
+      background: white;
+      width: 460px;
+      max-width: 90vw;
+      height: 100%;
+      padding: 24px;
+      box-shadow: -4px 0 16px rgba(0,0,0,0.2);
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+    }
+    .drawer-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 16px; }
+    .close-btn { background: none; border: none; font-size: 1.4rem; cursor: pointer; color: var(--text-muted); }
+
+    @media (max-width: 960px) {
+      .graph-wrapper { grid-template-columns: 1fr; height: auto; }
+      #cy-container { height: 450px; }
+    }
   </style>
 </head>
 <body>
-  <div class="container">
-    <div class="header">
-      <div>
-        <h1 style="margin:0; font-size:1.6em;">Clinical Data Reconciliation Scorecard</h1>
-        <p style="margin:6px 0 0 0; color:#94A3B8;">Health Plan: <strong>Alpha Care Advantage Health Plan</strong> (RUBRIC-ALPHA-2026-Q1 v1.0) | Period: <strong>2026-01</strong> | USCDI: <strong>v2</strong></p>
+  <div class="app-container">
+    <!-- Top Header -->
+    <header class="top-header">
+      <div class="header-title">
+        <h1>🏥 Clinical Data Quality & P4P Executive Dashboard</h1>
+        <p>Health Plan: <strong>Alpha Care Advantage Health Plan</strong> (RUBRIC-ALPHA-2026-Q1 v1.0) &bull; Period: <strong>2026-01</strong> &bull; USCDI: <strong>V2</strong></p>
       </div>
-      <div>
-        <span class="badge" style="background:#F59E0B; color:white; font-size:1.1em; padding:8px 16px;">WARNING (77.5%)</span>
+      <div class="header-actions">
+        <button class="btn btn-outline" onclick="exportData('json')">📥 Export JSON</button>
+        <button class="btn btn-outline" onclick="exportData('csv')">📄 Export CSV</button>
+        <span class="badge" id="header-status-badge" style="background:#F59E0B; color:white; font-size:0.9rem; padding:6px 14px;">
+          WARNING (77.5%)
+        </span>
+      </div>
+    </header>
+
+    <!-- Navigation Tabs -->
+    <nav class="nav-tabs">
+      <button class="tab-btn active" onclick="switchTab('tab-overview')">📊 Executive P4P Dashboard</button>
+      <button class="tab-btn" onclick="switchTab('tab-graph')">🕸️ Clinical Knowledge Graph</button>
+      <button class="tab-btn" onclick="switchTab('tab-drift')">⚖️ Regulatory & Rubric Drift (1)</button>
+      <button class="tab-btn" onclick="switchTab('tab-remediation')">🛠️ Provider Remediation & SQL</button>
+    </nav>
+
+    <!-- TAB 1: EXECUTIVE DASHBOARD -->
+    <div id="tab-overview" class="tab-pane active">
+      <!-- KPI Grid -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Overall P4P Quality Score</div>
+          <div class="kpi-val" id="kpi-p4p-val" style="color:#EF4444;">77.5%</div>
+          <div class="kpi-sub">Target Threshold: <strong>90.0%</strong></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Passing Facilities</div>
+          <div class="kpi-val" id="kpi-passing-val" style="color:#10B981;">0 / 4</div>
+          <div class="kpi-sub" id="kpi-pass-rate-sub">0.0% Pass Rate</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Total Records Evaluated</div>
+          <div class="kpi-val">240</div>
+          <div class="kpi-sub">HL7v2: 120 | C-CDA: 120</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Regulatory Drift Alerts</div>
+          <div class="kpi-val" style="color:#EF4444;">1</div>
+          <div class="kpi-sub">1 Action Items</div>
+        </div>
+      </div>
+
+      <!-- What-If Simulator -->
+      <div class="simulator-box">
+        <div class="sim-info">
+          <h3>🎛️ P4P Passing Threshold Simulator ("What-If" Analysis)</h3>
+          <p>Dynamically adjust the health plan's required pass threshold to model provider network compliance impact.</p>
+        </div>
+        <div class="sim-controls">
+          <label style="font-size:0.85rem; font-weight:600;">Pass Threshold:</label>
+          <input type="range" class="sim-slider" id="threshold-slider" min="50" max="100" step="1" value="90" oninput="updateThresholdSim(this.value)">
+          <span class="sim-badge" id="sim-thresh-display">90.0%</span>
+        </div>
+      </div>
+
+      <!-- Clinical Fields Compliance -->
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Clinical Field Standards Compliance</h2>
+        </div>
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>Clinical Field</th>
+                <th>Domain</th>
+                <th>Target</th>
+                <th>Total Records</th>
+                <th>Valid</th>
+                <th>Invalid</th>
+                <th>Missing</th>
+                <th>Score</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              
+              <tr>
+                <td><strong>HL7v2 Discharge Disposition Standard Code</strong><br><small style="color:#64748B;">F_HL7_DISP</small></td>
+                <td><code>hl7_discharge_disposition</code></td>
+                <td>90.0%</td>
+                <td>120</td>
+                <td><span style="color:#10B981; font-weight:600;">99</span></td>
+                <td><span style="color:#EF4444; font-weight:600;">14</span></td>
+                <td><span style="color:#F59E0B; font-weight:600;">7</span></td>
+                <td><strong>82.5%</strong></td>
+                <td><span class="badge badge-warn">WARNING</span></td>
+              </tr>
+              
+              <tr>
+                <td><strong>C-CDA Medication RxNorm Terminology Compliance</strong><br><small style="color:#64748B;">F_CCDA_RXN</small></td>
+                <td><code>ccda_medication_rxnorm</code></td>
+                <td>95.0%</td>
+                <td>120</td>
+                <td><span style="color:#10B981; font-weight:600;">87</span></td>
+                <td><span style="color:#EF4444; font-weight:600;">22</span></td>
+                <td><span style="color:#F59E0B; font-weight:600;">11</span></td>
+                <td><strong>72.5%</strong></td>
+                <td><span class="badge badge-fail">FAIL</span></td>
+              </tr>
+              
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Provider Facility Matrix -->
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Hospital & Facility Quality Matrix</h2>
+        </div>
+        <div class="filter-bar">
+          <input type="text" class="search-input" id="prov-search" placeholder="🔍 Search facility name, EHR, or issue..." oninput="filterProviders()">
+          <select class="select-input" id="ehr-filter" onchange="filterProviders()">
+            <option value="ALL">All EHR Systems</option>
+          </select>
+          <select class="select-input" id="status-filter" onchange="filterProviders()">
+            <option value="ALL">All Statuses</option>
+            <option value="PASS">PASS Only</option>
+            <option value="WARNING">WARNING Only</option>
+            <option value="FAIL">FAIL Only</option>
+          </select>
+        </div>
+        <div class="table-container">
+          <table id="providers-table">
+            <thead>
+              <tr>
+                <th>Facility Name</th>
+                <th>EHR Vendor</th>
+                <th>Records</th>
+                <th>HL7 Disp (%)</th>
+                <th>C-CDA RxNorm (%)</th>
+                <th>Combined P4P (%)</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="providers-tbody">
+              <!-- Rendered via JavaScript -->
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
 
-    <div class="kpi-grid">
-      <div class="card">
-        <div class="card-title">Overall P4P Score</div>
-        <div class="card-value" style="color:#F59E0B;">77.5%</div>
-        <small style="color:#6B7280;">Target: 90.0%</small>
-      </div>
-      <div class="card">
-        <div class="card-title">Total Records Scored</div>
-        <div class="card-value">240</div>
-        <small style="color:#6B7280;">HL7: 120 | C-CDA: 120</small>
-      </div>
-      <div class="card">
-        <div class="card-title">Passing Facilities</div>
-        <div class="card-value" style="color:#10B981;">1 <span style="font-size:0.5em; color:#6B7280;">/ 4</span></div>
-        <small style="color:#6B7280;">25.0% Facility Pass Rate</small>
-      </div>
-      <div class="card">
-        <div class="card-title">Failing / Warning</div>
-        <div class="card-value" style="color:#EF4444;">3</div>
-        <small style="color:#6B7280;">Fail: 2 | Warning: 1</small>
+    <!-- TAB 2: CLINICAL KNOWLEDGE GRAPH -->
+    <div id="tab-graph" class="tab-pane">
+      <div class="graph-wrapper">
+        <div id="cy-container">
+          <div class="graph-toolbar">
+            <select class="select-input" id="graph-layout-select" onchange="changeGraphLayout(this.value)">
+              <option value="cose">Force-Directed Layout</option>
+              <option value="breadthfirst">Hierarchical Hierarchy</option>
+              <option value="concentric">Concentric Rings</option>
+              <option value="circle">Circular Layout</option>
+            </select>
+            <select class="select-input" id="graph-category-filter" onchange="filterGraphCategory(this.value)">
+              <option value="ALL">All Node Categories</option>
+              <option value="Federal Regulatory Standard">Federal Standards</option>
+              <option value="Standard Vocabulary">Standard Vocabularies</option>
+              <option value="Health Plan Quality Rubric">Health Plan Rubric</option>
+              <option value="Clinical Quality Rule">Clinical Rules</option>
+              <option value="EHR System Vendor">EHR Vendors</option>
+              <option value="Provider Facility">Provider Facilities</option>
+              <option value="Flagged Local Code Discrepancy">Flagged Local Codes</option>
+              <option value="Regulatory & Rubric Drift">Drift Alerts</option>
+            </select>
+            <button class="btn btn-secondary" onclick="resetGraphView()">🔄 Reset Zoom</button>
+          </div>
+          <div class="graph-legend">
+            <div class="legend-item"><span class="legend-dot" style="background:#2563EB;"></span> Standard (USCDI)</div>
+            <div class="legend-item"><span class="legend-dot" style="background:#0284C7;"></span> Vocabulary (RxNorm/UB04)</div>
+            <div class="legend-item"><span class="legend-dot" style="background:#7C3AED;"></span> Rubric</div>
+            <div class="legend-item"><span class="legend-dot" style="background:#0D9488;"></span> Clinical Rule</div>
+            <div class="legend-item"><span class="legend-dot" style="background:#D97706;"></span> EHR Vendor</div>
+            <div class="legend-item"><span class="legend-dot" style="background:#10B981;"></span> Pass Provider</div>
+            <div class="legend-item"><span class="legend-dot" style="background:#EF4444;"></span> Fail Provider / Violation</div>
+          </div>
+        </div>
+        <div class="graph-sidebar" id="graph-sidebar-info">
+          <h3 style="font-size:1rem; margin-bottom:8px;">Node Inspector</h3>
+          <p style="font-size:0.85rem; color:var(--text-muted);">Click on any node in the knowledge graph to view its lineage, data bindings, and compliance telemetry.</p>
+        </div>
       </div>
     </div>
 
-    <div class='card' style='margin-bottom:24px;'><h3 style='margin-top:0;'>Regulatory & Rubric Drift Alerts</h3>
-            <div style="border-left: 4px solid #EF4444; background: #FEF2F2; padding: 12px 16px; margin-bottom: 12px; border-radius: 4px;">
-              <strong style="color:#EF4444;">[HIGH] USCDI Version Shift (v3 -> v2)</strong>
-              <p style="margin: 4px 0 6px 0; color:#374151;">Health plan Alpha Care Advantage Health Plan updated USCDI baseline from v3 to v2.</p>
-              <small style="color:#1F2937;"><strong>Recommended Action:</strong> Update clinical ingestion pipelines and BigQuery views to conform with USCDI specs.</small>
-            </div>
-            
-            <div style="border-left: 4px solid #F59E0B; background: #FEF2F2; padding: 12px 16px; margin-bottom: 12px; border-radius: 4px;">
-              <strong style="color:#F59E0B;">[MEDIUM] Overall P4P Pass Threshold Changed</strong>
-              <p style="margin: 4px 0 6px 0; color:#374151;">Overall score pass threshold changed from 88.0% to 85.0%.</p>
-              <small style="color:#1F2937;"><strong>Recommended Action:</strong> Notify quality committee and audit providers near borderline thresholds.</small>
-            </div>
-            
-            <div style="border-left: 4px solid #EF4444; background: #FEF2F2; padding: 12px 16px; margin-bottom: 12px; border-radius: 4px;">
-              <strong style="color:#EF4444;">[HIGH] Allowed Code Whitelist Modified: HL7v2 Discharge Disposition Standard Code</strong>
-              <p style="margin: 4px 0 6px 0; color:#374151;">Allowed codes for F_HL7_DISP (HL7v2 Discharge Disposition Standard Code) modified. Added: None, Removed: ['51', '50'].</p>
-              <small style="color:#1F2937;"><strong>Recommended Action:</strong> Regenerate BigQuery Gold view and SQL validation filters.</small>
-            </div>
-            
-            <div style="border-left: 4px solid #F59E0B; background: #FEF2F2; padding: 12px 16px; margin-bottom: 12px; border-radius: 4px;">
-              <strong style="color:#F59E0B;">[MEDIUM] Minimum Field Threshold Changed: HL7v2 Discharge Disposition Standard Code</strong>
-              <p style="margin: 4px 0 6px 0; color:#374151;">Field pass threshold adjusted from 92.0% to 90.0%.</p>
-              <small style="color:#1F2937;"><strong>Recommended Action:</strong> Adjust automated alerting thresholds in Looker dashboard.</small>
-            </div>
-            
-            <div style="border-left: 4px solid #F59E0B; background: #FEF2F2; padding: 12px 16px; margin-bottom: 12px; border-radius: 4px;">
-              <strong style="color:#F59E0B;">[MEDIUM] Minimum Field Threshold Changed: C-CDA Medication RxNorm Terminology Compliance</strong>
-              <p style="margin: 4px 0 6px 0; color:#374151;">Field pass threshold adjusted from 98.0% to 95.0%.</p>
-              <small style="color:#1F2937;"><strong>Recommended Action:</strong> Adjust automated alerting thresholds in Looker dashboard.</small>
-            </div>
-            
-            <div style="border-left: 4px solid #EF4444; background: #FEF2F2; padding: 12px 16px; margin-bottom: 12px; border-radius: 4px;">
-              <strong style="color:#EF4444;">[HIGH] USCDI Compliance Gap: Rubric v2 vs Standard v3</strong>
-              <p style="margin: 4px 0 6px 0; color:#374151;">Plan rubric is pegged to USCDI v2, but federal standard requires USCDI v3 (2022).</p>
-              <small style="color:#1F2937;"><strong>Recommended Action:</strong> Prepare migration plan to update scoring criteria to match USCDI v3</small>
-            </div>
-            </div>
-
-    <div class="card" style="margin-bottom:24px;">
-      <h3 style="margin-top:0;">Clinical Field Standards Compliance</h3>
-      <table>
-        <thead>
-          <tr>
-            <th>Field</th>
-            <th>Domain</th>
-            <th>Total Records</th>
-            <th>Valid</th>
-            <th>Invalid</th>
-            <th>Missing</th>
-            <th>Quality %</th>
-            <th>Status</th>
-            <th>Remediation Notes</th>
-          </tr>
-        </thead>
-        <tbody>
-          
-            <tr>
-              <td><strong>HL7v2 Discharge Disposition Standard Code</strong><br><small>(F_HL7_DISP)</small></td>
-              <td><code>hl7_discharge_disposition</code></td>
-              <td>120</td>
-              <td><span style="color:#10B981;">99</span></td>
-              <td><span style="color:#EF4444;">14</span></td>
-              <td><span style="color:#F59E0B;">7</span></td>
-              <td><strong>82.5%</strong> (Target: 90.0%)</td>
-              <td><span class="badge badge-warn">WARNING</span></td>
-              <td style="font-size:0.85em;">7 records (5.8%) missing discharge disposition in PV1-36.<br>Encountered unapproved or legacy code values: '[BLANK/MISSING]' (7x), '99' (4x), 'TRANSF EXT' (4x), 'EXPIRED_MORGUE' (2x), 'LEFT AMA' (2x). Allowed codes: ['01', '02', '03', '06', '20']</td>
-            </tr>
-            
-            <tr>
-              <td><strong>C-CDA Medication RxNorm Terminology Compliance</strong><br><small>(F_CCDA_RXN)</small></td>
-              <td><code>ccda_medication_rxnorm</code></td>
-              <td>120</td>
-              <td><span style="color:#10B981;">87</span></td>
-              <td><span style="color:#EF4444;">22</span></td>
-              <td><span style="color:#F59E0B;">11</span></td>
-              <td><strong>72.5%</strong> (Target: 95.0%)</td>
-              <td><span class="badge badge-fail">FAIL</span></td>
-              <td style="font-size:0.85em;">Identified 22 non-RxNorm proprietary codes (e.g., [BLANK/MISSING], LOCAL_ALBUTEROL_INH (Albuterol MDI Hospital Supply), CERNER_RX_9918 (Atorvastatin 20mg Formulary Catalog 9918), HOSP-LOCAL-501 (Local Form - Metformin 500mg Tab (Internal)), EPIC_CUSTOM_LISIN (Lisinopril 10mg Orderable (Epic Custom))). Hospital EHR interface engine must map local formulary codes to standard RxCUIs.<br>11 medication entries missing coding information.</td>
-            </tr>
-            
-        </tbody>
-      </table>
+    <!-- TAB 3: REGULATORY DRIFT EXPLORER -->
+    <div id="tab-drift" class="tab-pane">
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Regulatory & Health Plan Rubric Drift Analysis</h2>
+        </div>
+        <p style="font-size:0.88rem; color:var(--text-muted); margin-bottom:16px;">
+          Detected discrepancies between active health plan rules, previous periods, and federal USCDI standards.
+        </p>
+        <div id="drift-cards-container">
+          <!-- Rendered via JavaScript -->
+        </div>
+      </div>
     </div>
 
-    <div class="card">
-      <h3 style="margin-top:0;">Hospital & Provider Facility Performance Matrix</h3>
-      <table>
-        <thead>
-          <tr>
-            <th>Facility Name</th>
-            <th>EHR Vendor</th>
-            <th>Total Records</th>
-            <th>HL7 Disp (%)</th>
-            <th>C-CDA RxNorm (%)</th>
-            <th>Combined P4P (%)</th>
-            <th>Status</th>
-            <th>Non-Compliance Root Cause</th>
-            <th>Flagged Codes</th>
-          </tr>
-        </thead>
-        <tbody>
-          
-            <tr>
-              <td><strong>St. Jude Metropolitan Medical Center</strong><br><small style="color:#6B7280;">ID: HOSP-001 | Academic Medical Center</small></td>
-              <td><span class="tag-ehr">Epic Systems</span></td>
-              <td>60</td>
-              <td><strong>96.67%</strong></td>
-              <td><strong>86.67%</strong></td>
-              <td><span style="font-size:1.1em; font-weight:bold; color:#10B981;">91.67%</span></td>
-              <td><span class="badge badge-pass">PASS</span></td>
-              <td style="font-size:0.85em;">C-CDA RxNorm compliance 86.67% below target 95.0%</td>
-              <td style="font-size:0.85em;"><code>C-CDA-Med: CERNER_RX_9918: Atorvastatin 20mg Formulary Catalog 9918 [LOCAL_PROPRIETARY_CODE (CERNER_RX_9918)]</code><br><code>C-CDA-Med: HOSP-LOCAL-501: Local Form - Metformin 500mg Tab (Internal) [LOCAL_PROPRIETARY_CODE (HOSP-LOCAL-501)]</code></td>
-            </tr>
-            
-            <tr>
-              <td><strong>Valley Regional Community Hospital</strong><br><small style="color:#6B7280;">ID: HOSP-002 | Community Hospital</small></td>
-              <td><span class="tag-ehr">Oracle Cerner Millennium</span></td>
-              <td>60</td>
-              <td><strong>73.33%</strong></td>
-              <td><strong>93.33%</strong></td>
-              <td><span style="font-size:1.1em; font-weight:bold; color:#EF4444;">83.33%</span></td>
-              <td><span class="badge badge-warn">WARNING</span></td>
-              <td style="font-size:0.85em;">HL7 Disposition compliance 73.33% below target 90.0%<br>C-CDA RxNorm compliance 93.33% below target 95.0%</td>
-              <td style="font-size:0.85em;"><code>HL7-Disp: '[BLANK/MISSING]' (4x)</code><br><code>HL7-Disp: '99' (3x)</code><br><code>HL7-Disp: '88' (1x)</code><br><code>C-CDA-Med: INTERNAL_NDC_UNMAPPED: Unmapped Compound Formulation [LOCAL_PROPRIETARY_CODE (INTERNAL_NDC_UNMAPPED)]</code></td>
-            </tr>
-            
-            <tr>
-              <td><strong>Pinecrest Memorial Healthcare System</strong><br><small style="color:#6B7280;">ID: HOSP-003 | Regional Health System</small></td>
-              <td><span class="tag-ehr">MEDITECH Expanse</span></td>
-              <td>60</td>
-              <td><strong>96.67%</strong></td>
-              <td><strong>50.0%</strong></td>
-              <td><span style="font-size:1.1em; font-weight:bold; color:#EF4444;">73.34%</span></td>
-              <td><span class="badge badge-fail">FAIL</span></td>
-              <td style="font-size:0.85em;">C-CDA RxNorm compliance 50.0% below target 95.0%</td>
-              <td style="font-size:0.85em;"><code>C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]</code><br><code>C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]</code><br><code>C-CDA-Med: EPIC_CUSTOM_LISIN: Lisinopril 10mg Orderable (Epic Custom) [LOCAL_PROPRIETARY_CODE (EPIC_CUSTOM_LISIN)]</code><br><code>C-CDA-Med: HOSP-LOCAL-501: Local Form - Metformin 500mg Tab (Internal) [LOCAL_PROPRIETARY_CODE (HOSP-LOCAL-501)]</code></td>
-            </tr>
-            
-            <tr>
-              <td><strong>Metro Urgent Care & Ambulatory Clinic</strong><br><small style="color:#6B7280;">ID: HOSP-004 | Ambulatory Clinic</small></td>
-              <td><span class="tag-ehr">Legacy Custom In-House EHR</span></td>
-              <td>60</td>
-              <td><strong>63.33%</strong></td>
-              <td><strong>60.0%</strong></td>
-              <td><span style="font-size:1.1em; font-weight:bold; color:#EF4444;">61.66%</span></td>
-              <td><span class="badge badge-fail">FAIL</span></td>
-              <td style="font-size:0.85em;">HL7 Disposition compliance 63.33% below target 90.0%<br>C-CDA RxNorm compliance 60.0% below target 95.0%</td>
-              <td style="font-size:0.85em;"><code>HL7-Disp: 'TRANSF EXT' (4x)</code><br><code>HL7-Disp: 'EXPIRED_MORGUE' (2x)</code><br><code>HL7-Disp: '[BLANK/MISSING]' (3x)</code><br><code>HL7-Disp: 'LEFT AMA' (2x)</code></td>
-            </tr>
-            
-        </tbody>
-      </table>
+    <!-- TAB 4: REMEDIATION & CODE STUDIO -->
+    <div id="tab-remediation" class="tab-pane">
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Provider Remediation Action Plan Generator</h2>
+        </div>
+        <div style="display:flex; gap:12px; align-items:center; margin-bottom:16px;">
+          <label style="font-size:0.88rem; font-weight:600;">Select Facility:</label>
+          <select class="select-input" id="remediation-facility-select" onchange="generateRemediationMemo()">
+            <!-- Populated via JS -->
+          </select>
+        </div>
+        <div id="remediation-memo-output" style="background:#F8FAFC; border:1px solid var(--border); border-radius:8px; padding:16px; font-size:0.88rem;">
+          <!-- Generated via JS -->
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">BigQuery Gold View DDL</h2>
+        </div>
+        <div class="code-box">
+          <button class="copy-btn" onclick="copyText('bq-sql-code')">📋 Copy SQL</button>
+          <pre id="bq-sql-code">-- BigQuery DDL will appear here</pre>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Looker LookML Semantic Layer</h2>
+        </div>
+        <div class="code-box">
+          <button class="copy-btn" onclick="copyText('lookml-code')">📋 Copy LookML</button>
+          <pre id="lookml-code"># LookML view will appear here</pre>
+        </div>
+      </div>
     </div>
   </div>
+
+  <!-- Provider Detail Drawer -->
+  <div class="drawer-overlay" id="drawer-overlay" onclick="closeDrawer(event)">
+    <div class="drawer" id="drawer-content" onclick="event.stopPropagation()">
+      <div class="drawer-header">
+        <h3 id="drawer-title" style="font-size:1.1rem;">Facility Details</h3>
+        <button class="close-btn" onclick="closeDrawer()">&times;</button>
+      </div>
+      <div id="drawer-body" style="font-size:0.88rem;"></div>
+    </div>
+  </div>
+
+  <!-- EMBEDDED DATA ISLAND -->
+  <script id="reconciliation-data" type="application/json">
+{
+  "report": {
+    "report_id": "REC-PLAN-ALPHA-2026-01-D009B9",
+    "rubric_id": "RUBRIC-ALPHA-2026-Q1",
+    "plan_name": "Alpha Care Advantage Health Plan",
+    "rubric_version": "1.0",
+    "uscdi_version": "v2",
+    "evaluated_period": "2026-01",
+    "total_hl7_evaluated": 120,
+    "total_ccda_evaluated": 120,
+    "overall_p4p_score": 77.5,
+    "overall_status": "WARNING",
+    "timestamp": "2026-08-21T21:10:48.253719+00:00",
+    "recommended_sql_view": "",
+    "lookml_view_definition": "",
+    "field_scores": [
+      {
+        "field_id": "F_HL7_DISP",
+        "field_name": "HL7v2 Discharge Disposition Standard Code",
+        "domain": "hl7_discharge_disposition",
+        "total_evaluated": 120,
+        "valid_count": 99,
+        "invalid_count": 14,
+        "missing_count": 7,
+        "field_quality_percent": 82.5,
+        "target_threshold": 90.0,
+        "status": "WARNING",
+        "invalid_code_distribution": {
+          "43": 1,
+          "[BLANK/MISSING]": 7,
+          "99": 4,
+          "88": 1,
+          "TRANSF EXT": 4,
+          "EXPIRED_MORGUE": 2,
+          "LEFT AMA": 2
+        },
+        "remediation_notes": [
+          "7 records (5.8%) missing discharge disposition in PV1-36.",
+          "Encountered unapproved or legacy code values: '[BLANK/MISSING]' (7x), '99' (4x), 'TRANSF EXT' (4x), 'EXPIRED_MORGUE' (2x), 'LEFT AMA' (2x). Allowed codes: ['01', '02', '03', '06', '20']"
+        ]
+      },
+      {
+        "field_id": "F_CCDA_RXN",
+        "field_name": "C-CDA Medication RxNorm Terminology Compliance",
+        "domain": "ccda_medication_rxnorm",
+        "total_evaluated": 120,
+        "valid_count": 87,
+        "invalid_count": 22,
+        "missing_count": 11,
+        "field_quality_percent": 72.5,
+        "target_threshold": 95.0,
+        "status": "FAIL",
+        "invalid_code_distribution": {
+          "[BLANK/MISSING]": 11,
+          "CERNER_RX_9918 (Atorvastatin 20mg Formulary Catalog 9918)": 6,
+          "HOSP-LOCAL-501 (Local Form - Metformin 500mg Tab (Internal))": 4,
+          "INTERNAL_NDC_UNMAPPED (Unmapped Compound Formulation)": 1,
+          "LOCAL_ALBUTEROL_INH (Albuterol MDI Hospital Supply)": 9,
+          "EPIC_CUSTOM_LISIN (Lisinopril 10mg Orderable (Epic Custom))": 2
+        },
+        "remediation_notes": [
+          "Identified 22 non-RxNorm proprietary codes (e.g., [BLANK/MISSING], LOCAL_ALBUTEROL_INH (Albuterol MDI Hospital Supply), CERNER_RX_9918 (Atorvastatin 20mg Formulary Catalog 9918), HOSP-LOCAL-501 (Local Form - Metformin 500mg Tab (Internal)), EPIC_CUSTOM_LISIN (Lisinopril 10mg Orderable (Epic Custom))). Hospital EHR interface engine must map local formulary codes to standard RxCUIs.",
+          "11 medication entries missing coding information."
+        ]
+      }
+    ],
+    "provider_scores": [
+      {
+        "provider_id": "HOSP-001",
+        "provider_name": "St. Jude Metropolitan Medical Center",
+        "facility_type": "Academic Medical Center",
+        "ehr_system": "Epic Systems",
+        "total_records": 60,
+        "hl7_records": 30,
+        "ccda_records": 30,
+        "hl7_disposition_score": 96.67,
+        "ccda_rxnorm_score": 86.67,
+        "combined_p4p_score": 91.67,
+        "status": "PASS",
+        "non_compliant_reasons": [
+          "C-CDA RxNorm compliance 86.67% below target 95.0%"
+        ],
+        "non_standard_codes_detected": [
+          "C-CDA-Med: CERNER_RX_9918: Atorvastatin 20mg Formulary Catalog 9918 [LOCAL_PROPRIETARY_CODE (CERNER_RX_9918)]",
+          "C-CDA-Med: HOSP-LOCAL-501: Local Form - Metformin 500mg Tab (Internal) [LOCAL_PROPRIETARY_CODE (HOSP-LOCAL-501)]"
+        ]
+      },
+      {
+        "provider_id": "HOSP-002",
+        "provider_name": "Valley Regional Community Hospital",
+        "facility_type": "Community Hospital",
+        "ehr_system": "Oracle Cerner Millennium",
+        "total_records": 60,
+        "hl7_records": 30,
+        "ccda_records": 30,
+        "hl7_disposition_score": 73.33,
+        "ccda_rxnorm_score": 93.33,
+        "combined_p4p_score": 83.33,
+        "status": "WARNING",
+        "non_compliant_reasons": [
+          "HL7 Disposition compliance 73.33% below target 90.0%",
+          "C-CDA RxNorm compliance 93.33% below target 95.0%"
+        ],
+        "non_standard_codes_detected": [
+          "HL7-Disp: '[BLANK/MISSING]' (4x)",
+          "HL7-Disp: '99' (3x)",
+          "HL7-Disp: '88' (1x)",
+          "C-CDA-Med: INTERNAL_NDC_UNMAPPED: Unmapped Compound Formulation [LOCAL_PROPRIETARY_CODE (INTERNAL_NDC_UNMAPPED)]",
+          "C-CDA-Med: CERNER_RX_9918: Atorvastatin 20mg Formulary Catalog 9918 [LOCAL_PROPRIETARY_CODE (CERNER_RX_9918)]"
+        ]
+      },
+      {
+        "provider_id": "HOSP-003",
+        "provider_name": "Pinecrest Memorial Healthcare System",
+        "facility_type": "Regional Health System",
+        "ehr_system": "MEDITECH Expanse",
+        "total_records": 60,
+        "hl7_records": 30,
+        "ccda_records": 30,
+        "hl7_disposition_score": 96.67,
+        "ccda_rxnorm_score": 50.0,
+        "combined_p4p_score": 73.34,
+        "status": "FAIL",
+        "non_compliant_reasons": [
+          "C-CDA RxNorm compliance 50.0% below target 95.0%"
+        ],
+        "non_standard_codes_detected": [
+          "C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]",
+          "C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]",
+          "C-CDA-Med: EPIC_CUSTOM_LISIN: Lisinopril 10mg Orderable (Epic Custom) [LOCAL_PROPRIETARY_CODE (EPIC_CUSTOM_LISIN)]",
+          "C-CDA-Med: HOSP-LOCAL-501: Local Form - Metformin 500mg Tab (Internal) [LOCAL_PROPRIETARY_CODE (HOSP-LOCAL-501)]",
+          "C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]"
+        ]
+      },
+      {
+        "provider_id": "HOSP-004",
+        "provider_name": "Metro Urgent Care & Ambulatory Clinic",
+        "facility_type": "Ambulatory Clinic",
+        "ehr_system": "Legacy Custom In-House EHR",
+        "total_records": 60,
+        "hl7_records": 30,
+        "ccda_records": 30,
+        "hl7_disposition_score": 63.33,
+        "ccda_rxnorm_score": 60.0,
+        "combined_p4p_score": 61.66,
+        "status": "FAIL",
+        "non_compliant_reasons": [
+          "HL7 Disposition compliance 63.33% below target 90.0%",
+          "C-CDA RxNorm compliance 60.0% below target 95.0%"
+        ],
+        "non_standard_codes_detected": [
+          "HL7-Disp: 'TRANSF EXT' (4x)",
+          "HL7-Disp: 'EXPIRED_MORGUE' (2x)",
+          "HL7-Disp: '[BLANK/MISSING]' (3x)",
+          "HL7-Disp: 'LEFT AMA' (2x)",
+          "C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]",
+          "C-CDA-Med: HOSP-LOCAL-501: Local Form - Metformin 500mg Tab (Internal) [LOCAL_PROPRIETARY_CODE (HOSP-LOCAL-501)]",
+          "C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]",
+          "C-CDA-Med: EPIC_CUSTOM_LISIN: Lisinopril 10mg Orderable (Epic Custom) [LOCAL_PROPRIETARY_CODE (EPIC_CUSTOM_LISIN)]",
+          "C-CDA-Med: CERNER_RX_9918: Atorvastatin 20mg Formulary Catalog 9918 [LOCAL_PROPRIETARY_CODE (CERNER_RX_9918)]"
+        ]
+      }
+    ],
+    "drift_alerts": [
+      {
+        "severity": "HIGH",
+        "drift_type": "REGULATORY_VERSION_BUMP",
+        "title": "USCDI Compliance Gap: Rubric v2 vs Standard v3",
+        "description": "Plan rubric is pegged to USCDI v2, but federal standard requires USCDI v3 (2022).",
+        "affected_field_id": "USCDI_VERSION",
+        "previous_value": "v2",
+        "new_value": "v3",
+        "recommended_action": "Prepare migration plan to update scoring criteria to match USCDI v3",
+        "detected_at": "2026-08-21T21:10:48.253654+00:00"
+      }
+    ]
+  },
+  "graph": {
+    "nodes": [
+      {
+        "id": "std_uscdi_v2",
+        "label": "USCDI V2",
+        "type": "standard",
+        "category": "Federal Regulatory Standard",
+        "version": "v2",
+        "description": "Federal ONC United States Core Data for Interoperability V2 specification",
+        "color": "#2563EB",
+        "icon": "shield"
+      },
+      {
+        "id": "voc_rxnorm",
+        "label": "RxNorm (OID 2.16.840.1.113883.6.88)",
+        "type": "terminology",
+        "category": "Standard Vocabulary",
+        "standard_type": "Medication Terminology",
+        "oid": "2.16.840.1.113883.6.88",
+        "description": "Normalized naming system for generic and branded drugs (NLM / ONC standard)",
+        "color": "#0284C7",
+        "icon": "database"
+      },
+      {
+        "id": "voc_ub04_hl7_0112",
+        "label": "HL7 Table 0112 / UB-04 Discharge Status",
+        "type": "terminology",
+        "category": "Standard Vocabulary",
+        "standard_type": "Discharge Disposition",
+        "description": "Uniform Billing (UB-04) Patient Discharge Status and HL7 Table 0112 standards",
+        "color": "#0284C7",
+        "icon": "database"
+      },
+      {
+        "id": "rubric_rubric_alpha_2026_q1",
+        "label": "Alpha Care Advantage Health Plan P4P Rubric",
+        "type": "rubric",
+        "category": "Health Plan Quality Rubric",
+        "rubric_id": "RUBRIC-ALPHA-2026-Q1",
+        "version": "1.0",
+        "period": "2026-01",
+        "overall_score": 77.5,
+        "status": "WARNING",
+        "color": "#7C3AED",
+        "icon": "award"
+      },
+      {
+        "id": "rule_f_hl7_disp",
+        "label": "HL7v2 Discharge Disposition Standard Code",
+        "type": "clinical_rule",
+        "category": "Clinical Quality Rule",
+        "field_id": "F_HL7_DISP",
+        "domain": "hl7_discharge_disposition",
+        "quality_percent": 82.5,
+        "target_threshold": 90.0,
+        "status": "WARNING",
+        "valid_count": 99,
+        "invalid_count": 14,
+        "missing_count": 7,
+        "total_evaluated": 120,
+        "remediation_notes": [
+          "7 records (5.8%) missing discharge disposition in PV1-36.",
+          "Encountered unapproved or legacy code values: '[BLANK/MISSING]' (7x), '99' (4x), 'TRANSF EXT' (4x), 'EXPIRED_MORGUE' (2x), 'LEFT AMA' (2x). Allowed codes: ['01', '02', '03', '06', '20']"
+        ],
+        "color": "#0D9488",
+        "icon": "check-circle"
+      },
+      {
+        "id": "rule_f_ccda_rxn",
+        "label": "C-CDA Medication RxNorm Terminology Compliance",
+        "type": "clinical_rule",
+        "category": "Clinical Quality Rule",
+        "field_id": "F_CCDA_RXN",
+        "domain": "ccda_medication_rxnorm",
+        "quality_percent": 72.5,
+        "target_threshold": 95.0,
+        "status": "FAIL",
+        "valid_count": 87,
+        "invalid_count": 22,
+        "missing_count": 11,
+        "total_evaluated": 120,
+        "remediation_notes": [
+          "Identified 22 non-RxNorm proprietary codes (e.g., [BLANK/MISSING], LOCAL_ALBUTEROL_INH (Albuterol MDI Hospital Supply), CERNER_RX_9918 (Atorvastatin 20mg Formulary Catalog 9918), HOSP-LOCAL-501 (Local Form - Metformin 500mg Tab (Internal)), EPIC_CUSTOM_LISIN (Lisinopril 10mg Orderable (Epic Custom))). Hospital EHR interface engine must map local formulary codes to standard RxCUIs.",
+          "11 medication entries missing coding information."
+        ],
+        "color": "#0D9488",
+        "icon": "check-circle"
+      },
+      {
+        "id": "ehr_epic_systems",
+        "label": "EHR: Epic Systems",
+        "type": "ehr_vendor",
+        "category": "EHR System Vendor",
+        "vendor_name": "Epic Systems",
+        "color": "#D97706",
+        "icon": "server"
+      },
+      {
+        "id": "ehr_legacy_custom_in_house_ehr",
+        "label": "EHR: Legacy Custom In-House EHR",
+        "type": "ehr_vendor",
+        "category": "EHR System Vendor",
+        "vendor_name": "Legacy Custom In-House EHR",
+        "color": "#D97706",
+        "icon": "server"
+      },
+      {
+        "id": "ehr_meditech_expanse",
+        "label": "EHR: MEDITECH Expanse",
+        "type": "ehr_vendor",
+        "category": "EHR System Vendor",
+        "vendor_name": "MEDITECH Expanse",
+        "color": "#D97706",
+        "icon": "server"
+      },
+      {
+        "id": "ehr_oracle_cerner_millennium",
+        "label": "EHR: Oracle Cerner Millennium",
+        "type": "ehr_vendor",
+        "category": "EHR System Vendor",
+        "vendor_name": "Oracle Cerner Millennium",
+        "color": "#D97706",
+        "icon": "server"
+      },
+      {
+        "id": "prov_hosp_001",
+        "label": "St. Jude Metropolitan Medical Center",
+        "type": "provider",
+        "category": "Provider Facility",
+        "provider_id": "HOSP-001",
+        "facility_type": "Academic Medical Center",
+        "ehr_system": "Epic Systems",
+        "combined_p4p_score": 91.67,
+        "hl7_disposition_score": 96.67,
+        "ccda_rxnorm_score": 86.67,
+        "total_records": 60,
+        "status": "PASS",
+        "non_compliant_reasons": [
+          "C-CDA RxNorm compliance 86.67% below target 95.0%"
+        ],
+        "non_standard_codes": [
+          "C-CDA-Med: CERNER_RX_9918: Atorvastatin 20mg Formulary Catalog 9918 [LOCAL_PROPRIETARY_CODE (CERNER_RX_9918)]",
+          "C-CDA-Med: HOSP-LOCAL-501: Local Form - Metformin 500mg Tab (Internal) [LOCAL_PROPRIETARY_CODE (HOSP-LOCAL-501)]"
+        ],
+        "color": "#10B981",
+        "icon": "home"
+      },
+      {
+        "id": "code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918",
+        "label": "Invalid Code: C-CDA-Med: CERNER_RX_9918: Atorvastatin 20mg Formulary Catalog 9918 [LOCAL_PROPRIETARY_CODE (CERNER_RX_9918)]",
+        "type": "violation",
+        "category": "Flagged Local Code Discrepancy",
+        "code_value": "C-CDA-Med: CERNER_RX_9918: Atorvastatin 20mg Formulary Catalog 9918 [LOCAL_PROPRIETARY_CODE (CERNER_RX_9918)]",
+        "source_provider": "St. Jude Metropolitan Medical Center",
+        "ehr_vendor": "Epic Systems",
+        "color": "#DC2626",
+        "icon": "alert-triangle"
+      },
+      {
+        "id": "code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501",
+        "label": "Invalid Code: C-CDA-Med: HOSP-LOCAL-501: Local Form - Metformin 500mg Tab (Internal) [LOCAL_PROPRIETARY_CODE (HOSP-LOCAL-501)]",
+        "type": "violation",
+        "category": "Flagged Local Code Discrepancy",
+        "code_value": "C-CDA-Med: HOSP-LOCAL-501: Local Form - Metformin 500mg Tab (Internal) [LOCAL_PROPRIETARY_CODE (HOSP-LOCAL-501)]",
+        "source_provider": "St. Jude Metropolitan Medical Center",
+        "ehr_vendor": "Epic Systems",
+        "color": "#DC2626",
+        "icon": "alert-triangle"
+      },
+      {
+        "id": "prov_hosp_002",
+        "label": "Valley Regional Community Hospital",
+        "type": "provider",
+        "category": "Provider Facility",
+        "provider_id": "HOSP-002",
+        "facility_type": "Community Hospital",
+        "ehr_system": "Oracle Cerner Millennium",
+        "combined_p4p_score": 83.33,
+        "hl7_disposition_score": 73.33,
+        "ccda_rxnorm_score": 93.33,
+        "total_records": 60,
+        "status": "WARNING",
+        "non_compliant_reasons": [
+          "HL7 Disposition compliance 73.33% below target 90.0%",
+          "C-CDA RxNorm compliance 93.33% below target 95.0%"
+        ],
+        "non_standard_codes": [
+          "HL7-Disp: '[BLANK/MISSING]' (4x)",
+          "HL7-Disp: '99' (3x)",
+          "HL7-Disp: '88' (1x)",
+          "C-CDA-Med: INTERNAL_NDC_UNMAPPED: Unmapped Compound Formulation [LOCAL_PROPRIETARY_CODE (INTERNAL_NDC_UNMAPPED)]",
+          "C-CDA-Med: CERNER_RX_9918: Atorvastatin 20mg Formulary Catalog 9918 [LOCAL_PROPRIETARY_CODE (CERNER_RX_9918)]"
+        ],
+        "color": "#F59E0B",
+        "icon": "home"
+      },
+      {
+        "id": "code_hl7_disp_blank_missing_4x",
+        "label": "Invalid Code: HL7-Disp: '[BLANK/MISSING]' (4x)",
+        "type": "violation",
+        "category": "Flagged Local Code Discrepancy",
+        "code_value": "HL7-Disp: '[BLANK/MISSING]' (4x)",
+        "source_provider": "Valley Regional Community Hospital",
+        "ehr_vendor": "Oracle Cerner Millennium",
+        "color": "#DC2626",
+        "icon": "alert-triangle"
+      },
+      {
+        "id": "code_hl7_disp_99_3x",
+        "label": "Invalid Code: HL7-Disp: '99' (3x)",
+        "type": "violation",
+        "category": "Flagged Local Code Discrepancy",
+        "code_value": "HL7-Disp: '99' (3x)",
+        "source_provider": "Valley Regional Community Hospital",
+        "ehr_vendor": "Oracle Cerner Millennium",
+        "color": "#DC2626",
+        "icon": "alert-triangle"
+      },
+      {
+        "id": "code_hl7_disp_88_1x",
+        "label": "Invalid Code: HL7-Disp: '88' (1x)",
+        "type": "violation",
+        "category": "Flagged Local Code Discrepancy",
+        "code_value": "HL7-Disp: '88' (1x)",
+        "source_provider": "Valley Regional Community Hospital",
+        "ehr_vendor": "Oracle Cerner Millennium",
+        "color": "#DC2626",
+        "icon": "alert-triangle"
+      },
+      {
+        "id": "code_c_cda_med_internal_ndc_unmapped_unmapped_compound_formulation_local_proprietary_code_internal_ndc_unmapped",
+        "label": "Invalid Code: C-CDA-Med: INTERNAL_NDC_UNMAPPED: Unmapped Compound Formulation [LOCAL_PROPRIETARY_CODE (INTERNAL_NDC_UNMAPPED)]",
+        "type": "violation",
+        "category": "Flagged Local Code Discrepancy",
+        "code_value": "C-CDA-Med: INTERNAL_NDC_UNMAPPED: Unmapped Compound Formulation [LOCAL_PROPRIETARY_CODE (INTERNAL_NDC_UNMAPPED)]",
+        "source_provider": "Valley Regional Community Hospital",
+        "ehr_vendor": "Oracle Cerner Millennium",
+        "color": "#DC2626",
+        "icon": "alert-triangle"
+      },
+      {
+        "id": "prov_hosp_003",
+        "label": "Pinecrest Memorial Healthcare System",
+        "type": "provider",
+        "category": "Provider Facility",
+        "provider_id": "HOSP-003",
+        "facility_type": "Regional Health System",
+        "ehr_system": "MEDITECH Expanse",
+        "combined_p4p_score": 73.34,
+        "hl7_disposition_score": 96.67,
+        "ccda_rxnorm_score": 50.0,
+        "total_records": 60,
+        "status": "FAIL",
+        "non_compliant_reasons": [
+          "C-CDA RxNorm compliance 50.0% below target 95.0%"
+        ],
+        "non_standard_codes": [
+          "C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]",
+          "C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]",
+          "C-CDA-Med: EPIC_CUSTOM_LISIN: Lisinopril 10mg Orderable (Epic Custom) [LOCAL_PROPRIETARY_CODE (EPIC_CUSTOM_LISIN)]",
+          "C-CDA-Med: HOSP-LOCAL-501: Local Form - Metformin 500mg Tab (Internal) [LOCAL_PROPRIETARY_CODE (HOSP-LOCAL-501)]",
+          "C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]"
+        ],
+        "color": "#EF4444",
+        "icon": "home"
+      },
+      {
+        "id": "code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh",
+        "label": "Invalid Code: C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]",
+        "type": "violation",
+        "category": "Flagged Local Code Discrepancy",
+        "code_value": "C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]",
+        "source_provider": "Pinecrest Memorial Healthcare System",
+        "ehr_vendor": "MEDITECH Expanse",
+        "color": "#DC2626",
+        "icon": "alert-triangle"
+      },
+      {
+        "id": "code_c_cda_med_epic_custom_lisin_lisinopril_10mg_orderable_epic_custom_local_proprietary_code_epic_custom_lisin",
+        "label": "Invalid Code: C-CDA-Med: EPIC_CUSTOM_LISIN: Lisinopril 10mg Orderable (Epic Custom) [LOCAL_PROPRIETARY_CODE (EPIC_CUSTOM_LISIN)]",
+        "type": "violation",
+        "category": "Flagged Local Code Discrepancy",
+        "code_value": "C-CDA-Med: EPIC_CUSTOM_LISIN: Lisinopril 10mg Orderable (Epic Custom) [LOCAL_PROPRIETARY_CODE (EPIC_CUSTOM_LISIN)]",
+        "source_provider": "Pinecrest Memorial Healthcare System",
+        "ehr_vendor": "MEDITECH Expanse",
+        "color": "#DC2626",
+        "icon": "alert-triangle"
+      },
+      {
+        "id": "prov_hosp_004",
+        "label": "Metro Urgent Care & Ambulatory Clinic",
+        "type": "provider",
+        "category": "Provider Facility",
+        "provider_id": "HOSP-004",
+        "facility_type": "Ambulatory Clinic",
+        "ehr_system": "Legacy Custom In-House EHR",
+        "combined_p4p_score": 61.66,
+        "hl7_disposition_score": 63.33,
+        "ccda_rxnorm_score": 60.0,
+        "total_records": 60,
+        "status": "FAIL",
+        "non_compliant_reasons": [
+          "HL7 Disposition compliance 63.33% below target 90.0%",
+          "C-CDA RxNorm compliance 60.0% below target 95.0%"
+        ],
+        "non_standard_codes": [
+          "HL7-Disp: 'TRANSF EXT' (4x)",
+          "HL7-Disp: 'EXPIRED_MORGUE' (2x)",
+          "HL7-Disp: '[BLANK/MISSING]' (3x)",
+          "HL7-Disp: 'LEFT AMA' (2x)",
+          "C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]",
+          "C-CDA-Med: HOSP-LOCAL-501: Local Form - Metformin 500mg Tab (Internal) [LOCAL_PROPRIETARY_CODE (HOSP-LOCAL-501)]",
+          "C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]",
+          "C-CDA-Med: EPIC_CUSTOM_LISIN: Lisinopril 10mg Orderable (Epic Custom) [LOCAL_PROPRIETARY_CODE (EPIC_CUSTOM_LISIN)]",
+          "C-CDA-Med: CERNER_RX_9918: Atorvastatin 20mg Formulary Catalog 9918 [LOCAL_PROPRIETARY_CODE (CERNER_RX_9918)]"
+        ],
+        "color": "#EF4444",
+        "icon": "home"
+      },
+      {
+        "id": "code_hl7_disp_transf_ext_4x",
+        "label": "Invalid Code: HL7-Disp: 'TRANSF EXT' (4x)",
+        "type": "violation",
+        "category": "Flagged Local Code Discrepancy",
+        "code_value": "HL7-Disp: 'TRANSF EXT' (4x)",
+        "source_provider": "Metro Urgent Care & Ambulatory Clinic",
+        "ehr_vendor": "Legacy Custom In-House EHR",
+        "color": "#DC2626",
+        "icon": "alert-triangle"
+      },
+      {
+        "id": "code_hl7_disp_expired_morgue_2x",
+        "label": "Invalid Code: HL7-Disp: 'EXPIRED_MORGUE' (2x)",
+        "type": "violation",
+        "category": "Flagged Local Code Discrepancy",
+        "code_value": "HL7-Disp: 'EXPIRED_MORGUE' (2x)",
+        "source_provider": "Metro Urgent Care & Ambulatory Clinic",
+        "ehr_vendor": "Legacy Custom In-House EHR",
+        "color": "#DC2626",
+        "icon": "alert-triangle"
+      },
+      {
+        "id": "code_hl7_disp_blank_missing_3x",
+        "label": "Invalid Code: HL7-Disp: '[BLANK/MISSING]' (3x)",
+        "type": "violation",
+        "category": "Flagged Local Code Discrepancy",
+        "code_value": "HL7-Disp: '[BLANK/MISSING]' (3x)",
+        "source_provider": "Metro Urgent Care & Ambulatory Clinic",
+        "ehr_vendor": "Legacy Custom In-House EHR",
+        "color": "#DC2626",
+        "icon": "alert-triangle"
+      },
+      {
+        "id": "code_hl7_disp_left_ama_2x",
+        "label": "Invalid Code: HL7-Disp: 'LEFT AMA' (2x)",
+        "type": "violation",
+        "category": "Flagged Local Code Discrepancy",
+        "code_value": "HL7-Disp: 'LEFT AMA' (2x)",
+        "source_provider": "Metro Urgent Care & Ambulatory Clinic",
+        "ehr_vendor": "Legacy Custom In-House EHR",
+        "color": "#DC2626",
+        "icon": "alert-triangle"
+      },
+      {
+        "id": "drift_alert_1",
+        "label": "[HIGH] USCDI Compliance Gap: Rubric v2 vs Standard v3",
+        "type": "drift",
+        "category": "Regulatory & Rubric Drift",
+        "severity": "HIGH",
+        "drift_type": "REGULATORY_VERSION_BUMP",
+        "description": "Plan rubric is pegged to USCDI v2, but federal standard requires USCDI v3 (2022).",
+        "recommended_action": "Prepare migration plan to update scoring criteria to match USCDI v3",
+        "affected_field": "USCDI_VERSION",
+        "color": "#DC2626",
+        "icon": "alert-octagon"
+      }
+    ],
+    "edges": [
+      {
+        "id": "e_std_uscdi_v2_voc_rxnorm_mandates_vocabulary",
+        "source": "std_uscdi_v2",
+        "target": "voc_rxnorm",
+        "relation": "MANDATES_VOCABULARY",
+        "label": "Mandates RxNorm"
+      },
+      {
+        "id": "e_std_uscdi_v2_voc_ub04_hl7_0112_mandates_vocabulary",
+        "source": "std_uscdi_v2",
+        "target": "voc_ub04_hl7_0112",
+        "relation": "MANDATES_VOCABULARY",
+        "label": "Mandates UB-04/HL7 0112"
+      },
+      {
+        "id": "e_rubric_rubric_alpha_2026_q1_rule_f_hl7_disp_enforces_rule",
+        "source": "rubric_rubric_alpha_2026_q1",
+        "target": "rule_f_hl7_disp",
+        "relation": "ENFORCES_RULE",
+        "label": "Target: 90.0%"
+      },
+      {
+        "id": "e_rule_f_hl7_disp_voc_ub04_hl7_0112_requires_terminology",
+        "source": "rule_f_hl7_disp",
+        "target": "voc_ub04_hl7_0112",
+        "relation": "REQUIRES_TERMINOLOGY",
+        "label": "Table 0112 / UB-04"
+      },
+      {
+        "id": "e_rubric_rubric_alpha_2026_q1_rule_f_ccda_rxn_enforces_rule",
+        "source": "rubric_rubric_alpha_2026_q1",
+        "target": "rule_f_ccda_rxn",
+        "relation": "ENFORCES_RULE",
+        "label": "Target: 95.0%"
+      },
+      {
+        "id": "e_rule_f_ccda_rxn_voc_rxnorm_requires_terminology",
+        "source": "rule_f_ccda_rxn",
+        "target": "voc_rxnorm",
+        "relation": "REQUIRES_TERMINOLOGY",
+        "label": "RxNorm OID"
+      },
+      {
+        "id": "e_prov_hosp_001_ehr_epic_systems_uses_ehr",
+        "source": "prov_hosp_001",
+        "target": "ehr_epic_systems",
+        "relation": "USES_EHR",
+        "label": "EHR System"
+      },
+      {
+        "id": "e_prov_hosp_001_rule_f_hl7_disp_scored_on",
+        "source": "prov_hosp_001",
+        "target": "rule_f_hl7_disp",
+        "relation": "SCORED_ON",
+        "label": "96.67%"
+      },
+      {
+        "id": "e_prov_hosp_001_rule_f_ccda_rxn_scored_on",
+        "source": "prov_hosp_001",
+        "target": "rule_f_ccda_rxn",
+        "relation": "SCORED_ON",
+        "label": "86.67%"
+      },
+      {
+        "id": "e_code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918_rule_f_ccda_rxn_violates_rule",
+        "source": "code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918",
+        "target": "rule_f_ccda_rxn",
+        "relation": "VIOLATES_RULE",
+        "label": "Non-RxNorm Code"
+      },
+      {
+        "id": "e_prov_hosp_001_code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918_emitted_code",
+        "source": "prov_hosp_001",
+        "target": "code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918",
+        "relation": "EMITTED_CODE",
+        "label": "Discrepancy"
+      },
+      {
+        "id": "e_code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501_rule_f_ccda_rxn_violates_rule",
+        "source": "code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501",
+        "target": "rule_f_ccda_rxn",
+        "relation": "VIOLATES_RULE",
+        "label": "Non-RxNorm Code"
+      },
+      {
+        "id": "e_prov_hosp_001_code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501_emitted_code",
+        "source": "prov_hosp_001",
+        "target": "code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501",
+        "relation": "EMITTED_CODE",
+        "label": "Discrepancy"
+      },
+      {
+        "id": "e_prov_hosp_002_ehr_oracle_cerner_millennium_uses_ehr",
+        "source": "prov_hosp_002",
+        "target": "ehr_oracle_cerner_millennium",
+        "relation": "USES_EHR",
+        "label": "EHR System"
+      },
+      {
+        "id": "e_prov_hosp_002_rule_f_hl7_disp_scored_on",
+        "source": "prov_hosp_002",
+        "target": "rule_f_hl7_disp",
+        "relation": "SCORED_ON",
+        "label": "73.33%"
+      },
+      {
+        "id": "e_prov_hosp_002_rule_f_ccda_rxn_scored_on",
+        "source": "prov_hosp_002",
+        "target": "rule_f_ccda_rxn",
+        "relation": "SCORED_ON",
+        "label": "93.33%"
+      },
+      {
+        "id": "e_code_hl7_disp_blank_missing_4x_rule_f_hl7_disp_violates_rule",
+        "source": "code_hl7_disp_blank_missing_4x",
+        "target": "rule_f_hl7_disp",
+        "relation": "VIOLATES_RULE",
+        "label": "Non-Table 0112 Code"
+      },
+      {
+        "id": "e_prov_hosp_002_code_hl7_disp_blank_missing_4x_emitted_code",
+        "source": "prov_hosp_002",
+        "target": "code_hl7_disp_blank_missing_4x",
+        "relation": "EMITTED_CODE",
+        "label": "Discrepancy"
+      },
+      {
+        "id": "e_code_hl7_disp_99_3x_rule_f_hl7_disp_violates_rule",
+        "source": "code_hl7_disp_99_3x",
+        "target": "rule_f_hl7_disp",
+        "relation": "VIOLATES_RULE",
+        "label": "Non-Table 0112 Code"
+      },
+      {
+        "id": "e_prov_hosp_002_code_hl7_disp_99_3x_emitted_code",
+        "source": "prov_hosp_002",
+        "target": "code_hl7_disp_99_3x",
+        "relation": "EMITTED_CODE",
+        "label": "Discrepancy"
+      },
+      {
+        "id": "e_code_hl7_disp_88_1x_rule_f_hl7_disp_violates_rule",
+        "source": "code_hl7_disp_88_1x",
+        "target": "rule_f_hl7_disp",
+        "relation": "VIOLATES_RULE",
+        "label": "Non-Table 0112 Code"
+      },
+      {
+        "id": "e_prov_hosp_002_code_hl7_disp_88_1x_emitted_code",
+        "source": "prov_hosp_002",
+        "target": "code_hl7_disp_88_1x",
+        "relation": "EMITTED_CODE",
+        "label": "Discrepancy"
+      },
+      {
+        "id": "e_code_c_cda_med_internal_ndc_unmapped_unmapped_compound_formulation_local_proprietary_code_internal_ndc_unmapped_rule_f_ccda_rxn_violates_rule",
+        "source": "code_c_cda_med_internal_ndc_unmapped_unmapped_compound_formulation_local_proprietary_code_internal_ndc_unmapped",
+        "target": "rule_f_ccda_rxn",
+        "relation": "VIOLATES_RULE",
+        "label": "Non-RxNorm Code"
+      },
+      {
+        "id": "e_prov_hosp_002_code_c_cda_med_internal_ndc_unmapped_unmapped_compound_formulation_local_proprietary_code_internal_ndc_unmapped_emitted_code",
+        "source": "prov_hosp_002",
+        "target": "code_c_cda_med_internal_ndc_unmapped_unmapped_compound_formulation_local_proprietary_code_internal_ndc_unmapped",
+        "relation": "EMITTED_CODE",
+        "label": "Discrepancy"
+      },
+      {
+        "id": "e_prov_hosp_002_code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918_emitted_code",
+        "source": "prov_hosp_002",
+        "target": "code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918",
+        "relation": "EMITTED_CODE",
+        "label": "Discrepancy"
+      },
+      {
+        "id": "e_prov_hosp_003_ehr_meditech_expanse_uses_ehr",
+        "source": "prov_hosp_003",
+        "target": "ehr_meditech_expanse",
+        "relation": "USES_EHR",
+        "label": "EHR System"
+      },
+      {
+        "id": "e_prov_hosp_003_rule_f_hl7_disp_scored_on",
+        "source": "prov_hosp_003",
+        "target": "rule_f_hl7_disp",
+        "relation": "SCORED_ON",
+        "label": "96.67%"
+      },
+      {
+        "id": "e_prov_hosp_003_rule_f_ccda_rxn_scored_on",
+        "source": "prov_hosp_003",
+        "target": "rule_f_ccda_rxn",
+        "relation": "SCORED_ON",
+        "label": "50.0%"
+      },
+      {
+        "id": "e_code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh_rule_f_ccda_rxn_violates_rule",
+        "source": "code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh",
+        "target": "rule_f_ccda_rxn",
+        "relation": "VIOLATES_RULE",
+        "label": "Non-RxNorm Code"
+      },
+      {
+        "id": "e_prov_hosp_003_code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh_emitted_code",
+        "source": "prov_hosp_003",
+        "target": "code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh",
+        "relation": "EMITTED_CODE",
+        "label": "Discrepancy"
+      },
+      {
+        "id": "e_prov_hosp_003_code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh_emitted_code",
+        "source": "prov_hosp_003",
+        "target": "code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh",
+        "relation": "EMITTED_CODE",
+        "label": "Discrepancy"
+      },
+      {
+        "id": "e_code_c_cda_med_epic_custom_lisin_lisinopril_10mg_orderable_epic_custom_local_proprietary_code_epic_custom_lisin_rule_f_ccda_rxn_violates_rule",
+        "source": "code_c_cda_med_epic_custom_lisin_lisinopril_10mg_orderable_epic_custom_local_proprietary_code_epic_custom_lisin",
+        "target": "rule_f_ccda_rxn",
+        "relation": "VIOLATES_RULE",
+        "label": "Non-RxNorm Code"
+      },
+      {
+        "id": "e_prov_hosp_003_code_c_cda_med_epic_custom_lisin_lisinopril_10mg_orderable_epic_custom_local_proprietary_code_epic_custom_lisin_emitted_code",
+        "source": "prov_hosp_003",
+        "target": "code_c_cda_med_epic_custom_lisin_lisinopril_10mg_orderable_epic_custom_local_proprietary_code_epic_custom_lisin",
+        "relation": "EMITTED_CODE",
+        "label": "Discrepancy"
+      },
+      {
+        "id": "e_prov_hosp_003_code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501_emitted_code",
+        "source": "prov_hosp_003",
+        "target": "code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501",
+        "relation": "EMITTED_CODE",
+        "label": "Discrepancy"
+      },
+      {
+        "id": "e_prov_hosp_003_code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh_emitted_code",
+        "source": "prov_hosp_003",
+        "target": "code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh",
+        "relation": "EMITTED_CODE",
+        "label": "Discrepancy"
+      },
+      {
+        "id": "e_prov_hosp_004_ehr_legacy_custom_in_house_ehr_uses_ehr",
+        "source": "prov_hosp_004",
+        "target": "ehr_legacy_custom_in_house_ehr",
+        "relation": "USES_EHR",
+        "label": "EHR System"
+      },
+      {
+        "id": "e_prov_hosp_004_rule_f_hl7_disp_scored_on",
+        "source": "prov_hosp_004",
+        "target": "rule_f_hl7_disp",
+        "relation": "SCORED_ON",
+        "label": "63.33%"
+      },
+      {
+        "id": "e_prov_hosp_004_rule_f_ccda_rxn_scored_on",
+        "source": "prov_hosp_004",
+        "target": "rule_f_ccda_rxn",
+        "relation": "SCORED_ON",
+        "label": "60.0%"
+      },
+      {
+        "id": "e_code_hl7_disp_transf_ext_4x_rule_f_hl7_disp_violates_rule",
+        "source": "code_hl7_disp_transf_ext_4x",
+        "target": "rule_f_hl7_disp",
+        "relation": "VIOLATES_RULE",
+        "label": "Non-Table 0112 Code"
+      },
+      {
+        "id": "e_prov_hosp_004_code_hl7_disp_transf_ext_4x_emitted_code",
+        "source": "prov_hosp_004",
+        "target": "code_hl7_disp_transf_ext_4x",
+        "relation": "EMITTED_CODE",
+        "label": "Discrepancy"
+      },
+      {
+        "id": "e_code_hl7_disp_expired_morgue_2x_rule_f_hl7_disp_violates_rule",
+        "source": "code_hl7_disp_expired_morgue_2x",
+        "target": "rule_f_hl7_disp",
+        "relation": "VIOLATES_RULE",
+        "label": "Non-Table 0112 Code"
+      },
+      {
+        "id": "e_prov_hosp_004_code_hl7_disp_expired_morgue_2x_emitted_code",
+        "source": "prov_hosp_004",
+        "target": "code_hl7_disp_expired_morgue_2x",
+        "relation": "EMITTED_CODE",
+        "label": "Discrepancy"
+      },
+      {
+        "id": "e_code_hl7_disp_blank_missing_3x_rule_f_hl7_disp_violates_rule",
+        "source": "code_hl7_disp_blank_missing_3x",
+        "target": "rule_f_hl7_disp",
+        "relation": "VIOLATES_RULE",
+        "label": "Non-Table 0112 Code"
+      },
+      {
+        "id": "e_prov_hosp_004_code_hl7_disp_blank_missing_3x_emitted_code",
+        "source": "prov_hosp_004",
+        "target": "code_hl7_disp_blank_missing_3x",
+        "relation": "EMITTED_CODE",
+        "label": "Discrepancy"
+      },
+      {
+        "id": "e_code_hl7_disp_left_ama_2x_rule_f_hl7_disp_violates_rule",
+        "source": "code_hl7_disp_left_ama_2x",
+        "target": "rule_f_hl7_disp",
+        "relation": "VIOLATES_RULE",
+        "label": "Non-Table 0112 Code"
+      },
+      {
+        "id": "e_prov_hosp_004_code_hl7_disp_left_ama_2x_emitted_code",
+        "source": "prov_hosp_004",
+        "target": "code_hl7_disp_left_ama_2x",
+        "relation": "EMITTED_CODE",
+        "label": "Discrepancy"
+      },
+      {
+        "id": "e_prov_hosp_004_code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh_emitted_code",
+        "source": "prov_hosp_004",
+        "target": "code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh",
+        "relation": "EMITTED_CODE",
+        "label": "Discrepancy"
+      },
+      {
+        "id": "e_prov_hosp_004_code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501_emitted_code",
+        "source": "prov_hosp_004",
+        "target": "code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501",
+        "relation": "EMITTED_CODE",
+        "label": "Discrepancy"
+      },
+      {
+        "id": "e_prov_hosp_004_code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh_emitted_code",
+        "source": "prov_hosp_004",
+        "target": "code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh",
+        "relation": "EMITTED_CODE",
+        "label": "Discrepancy"
+      },
+      {
+        "id": "e_prov_hosp_004_code_c_cda_med_epic_custom_lisin_lisinopril_10mg_orderable_epic_custom_local_proprietary_code_epic_custom_lisin_emitted_code",
+        "source": "prov_hosp_004",
+        "target": "code_c_cda_med_epic_custom_lisin_lisinopril_10mg_orderable_epic_custom_local_proprietary_code_epic_custom_lisin",
+        "relation": "EMITTED_CODE",
+        "label": "Discrepancy"
+      },
+      {
+        "id": "e_prov_hosp_004_code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918_emitted_code",
+        "source": "prov_hosp_004",
+        "target": "code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918",
+        "relation": "EMITTED_CODE",
+        "label": "Discrepancy"
+      },
+      {
+        "id": "e_rubric_rubric_alpha_2026_q1_drift_alert_1_has_drift_alert",
+        "source": "rubric_rubric_alpha_2026_q1",
+        "target": "drift_alert_1",
+        "relation": "HAS_DRIFT_ALERT",
+        "label": "[HIGH]"
+      },
+      {
+        "id": "e_drift_alert_1_std_uscdi_v2_regulatory_drift",
+        "source": "drift_alert_1",
+        "target": "std_uscdi_v2",
+        "relation": "REGULATORY_DRIFT",
+        "label": "Version Drift"
+      }
+    ],
+    "summary_stats": {
+      "total_nodes": 27,
+      "total_edges": 53,
+      "node_categories": {
+        "Federal Standards": 1,
+        "Standard Vocabularies": 2,
+        "Health Plan Rubrics": 1,
+        "Clinical Rules": 2,
+        "EHR Vendors": 4,
+        "Provider Facilities": 4,
+        "Flagged Codes / Violations": 12,
+        "Drift Alerts": 1
+      },
+      "overall_status": "WARNING",
+      "overall_score": 77.5
+    }
+  }
+}
+  </script>
+
+  <!-- APPLICATION JAVASCRIPT -->
+  <script>
+    const APP_DATA = JSON.parse(document.getElementById('reconciliation-data').textContent);
+    let cyInstance = null;
+    let currentPassThreshold = 90.0;
+
+    // Initialize application on load
+    document.addEventListener('DOMContentLoaded', () => {
+      populateEHRFilter();
+      populateRemediationSelect();
+      updateThresholdSim(currentPassThreshold);
+      initCytoscape();
+      renderDriftAlerts();
+      generateRemediationMemo();
+    });
+
+    // Tab Navigation
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+      document.querySelectorAll('.tab-pane').forEach(pane => pane.classList.remove('active'));
+      event.currentTarget.classList.add('active');
+      document.getElementById(tabId).classList.add('active');
+
+      if (tabId === 'tab-graph' && cyInstance) {
+        setTimeout(() => { cyInstance.resize(); cyInstance.fit(null, 30); }, 50);
+      }
+    }
+
+    // Threshold Simulator
+    function updateThresholdSim(val) {
+      currentPassThreshold = parseFloat(val);
+      document.getElementById('sim-thresh-display').textContent = val + '%';
+      document.getElementById('threshold-slider').value = val;
+      renderProviders();
+    }
+
+    // Populate EHR filter dropdown
+    function populateEHRFilter() {
+      const ehrSelect = document.getElementById('ehr-filter');
+      const ehrs = [...new Set(APP_DATA.report.provider_scores.map(p => p.ehr_system).filter(Boolean))].sort();
+      ehrs.forEach(ehr => {
+        const opt = document.createElement('option');
+        opt.value = ehr;
+        opt.textContent = ehr;
+        ehrSelect.appendChild(opt);
+      });
+    }
+
+    // Render Provider Table with Dynamic Threshold
+    function renderProviders() {
+      const tbody = document.getElementById('providers-tbody');
+      const search = (document.getElementById('prov-search').value || '').toLowerCase();
+      const ehrFilter = document.getElementById('ehr-filter').value;
+      const statusFilter = document.getElementById('status-filter').value;
+
+      let passCount = 0;
+      let html = '';
+
+      APP_DATA.report.provider_scores.forEach(p => {
+        // Dynamic status based on threshold simulator
+        const isPass = p.combined_p4p_score >= currentPassThreshold;
+        const currentStatus = isPass ? 'PASS' : (p.combined_p4p_score >= (currentPassThreshold - 10) ? 'WARNING' : 'FAIL');
+        if (isPass) passCount++;
+
+        // Filters
+        if (ehrFilter !== 'ALL' && p.ehr_system !== ehrFilter) return;
+        if (statusFilter !== 'ALL' && currentStatus !== statusFilter) return;
+        if (search && !p.provider_name.toLowerCase().includes(search) && !p.ehr_system.toLowerCase().includes(search) && !p.provider_id.toLowerCase().includes(search)) return;
+
+        const badgeClass = currentStatus === 'PASS' ? 'badge-pass' : (currentStatus === 'WARNING' ? 'badge-warn' : 'badge-fail');
+        const scoreColor = isPass ? '#10B981' : '#EF4444';
+
+        html += `
+          <tr>
+            <td><strong>${p.provider_name}</strong><br><small style="color:#64748B;">ID: ${p.provider_id} &bull; ${p.facility_type}</small></td>
+            <td><span class="tag-ehr">${p.ehr_system}</span></td>
+            <td>${p.total_records.toLocaleString()}</td>
+            <td><strong>${p.hl7_disposition_score}%</strong></td>
+            <td><strong>${p.ccda_rxnorm_score}%</strong></td>
+            <td><strong style="color:${scoreColor}; font-size:1.05rem;">${p.combined_p4p_score}%</strong></td>
+            <td><span class="badge ${badgeClass}">${currentStatus}</span></td>
+            <td><button class="btn btn-secondary" style="padding:4px 8px; font-size:0.75rem;" onclick="openDrawer('${p.provider_id}')">🔍 Inspect</button></td>
+          </tr>
+        `;
+      });
+
+      tbody.innerHTML = html || '<tr><td colspan="8" style="text-align:center; color:#64748B; padding:20px;">No provider facilities matching filter criteria.</td></tr>';
+
+      // Update KPI Tiles
+      const totalProviders = APP_DATA.report.provider_scores.length || 1;
+      const passRate = ((passCount / totalProviders) * 100).toFixed(1);
+      document.getElementById('kpi-passing-val').innerHTML = `${passCount} <span style="font-size:1rem; color:#64748B;">/ ${totalProviders}</span>`;
+      document.getElementById('kpi-pass-rate-sub').textContent = `${passRate}% Facility Pass Rate`;
+    }
+
+    function filterProviders() {
+      renderProviders();
+    }
+
+    // Cytoscape Knowledge Graph Setup
+    function initCytoscape() {
+      const container = document.getElementById('cy-container');
+      if (!window.cytoscape) {
+        container.innerHTML = '<div style="padding:40px; text-align:center; color:#64748B;">Knowledge Graph renderer loaded in fallback mode.</div>';
+        return;
+      }
+
+      const elements = [];
+      APP_DATA.graph.nodes.forEach(n => {
+        elements.push({
+          data: {
+            id: n.id,
+            label: n.label,
+            category: n.category,
+            type: n.type,
+            color: n.color || '#3B82F6',
+            raw: n
+          }
+        });
+      });
+
+      APP_DATA.graph.edges.forEach(e => {
+        elements.push({
+          data: {
+            id: e.id,
+            source: e.source,
+            target: e.target,
+            label: e.label,
+            relation: e.relation
+          }
+        });
+      });
+
+      cyInstance = cytoscape({
+        container: container,
+        elements: elements,
+        style: [
+          {
+            selector: 'node',
+            style: {
+              'label': 'data(label)',
+              'background-color': 'data(color)',
+              'color': '#0F172A',
+              'font-size': '10px',
+              'text-valign': 'bottom',
+              'text-margin-y': 4,
+              'width': 26,
+              'height': 26,
+              'border-width': 2,
+              'border-color': '#FFFFFF'
+            }
+          },
+          {
+            selector: 'node[type = "standard"]',
+            style: { 'width': 38, 'height': 38, 'shape': 'diamond', 'font-size': '11px', 'font-weight': 'bold' }
+          },
+          {
+            selector: 'node[type = "rubric"]',
+            style: { 'width': 42, 'height': 42, 'shape': 'hexagon', 'font-size': '12px', 'font-weight': 'bold' }
+          },
+          {
+            selector: 'node[type = "violation"]',
+            style: { 'width': 22, 'height': 22, 'shape': 'triangle', 'background-color': '#DC2626' }
+          },
+          {
+            selector: 'edge',
+            style: {
+              'width': 1.5,
+              'line-color': '#CBD5E1',
+              'target-arrow-color': '#94A3B8',
+              'target-arrow-shape': 'triangle',
+              'curve-style': 'bezier',
+              'font-size': '8px',
+              'color': '#64748B',
+              'text-rotation': 'autorotate'
+            }
+          },
+          {
+            selector: ':selected',
+            style: {
+              'border-width': 4,
+              'border-color': '#2563EB',
+              'line-color': '#2563EB',
+              'target-arrow-color': '#2563EB',
+              'width': 2.5
+            }
+          }
+        ],
+        layout: {
+          name: 'cose',
+          animate: false,
+          idealEdgeLength: 60,
+          nodeOverlap: 20
+        }
+      });
+
+      cyInstance.on('tap', 'node', function(evt) {
+        const node = evt.target;
+        showNodeDetails(node.data('raw'));
+      });
+    }
+
+    function showNodeDetails(n) {
+      const side = document.getElementById('graph-sidebar-info');
+      let detailsHtml = `
+        <div style="border-bottom:1px solid var(--border); padding-bottom:10px; margin-bottom:12px;">
+          <span class="badge" style="background:${n.color || '#3B82F6'}; color:white;">${n.category}</span>
+          <h4 style="font-size:1.1rem; margin-top:8px;">${n.label}</h4>
+        </div>
+      `;
+
+      if (n.type === 'provider') {
+        detailsHtml += `
+          <p><strong>EHR Vendor:</strong> ${n.ehr_system}</p>
+          <p><strong>Combined P4P Score:</strong> ${n.combined_p4p_score}%</p>
+          <p><strong>HL7 Disposition:</strong> ${n.hl7_disposition_score}%</p>
+          <p><strong>C-CDA RxNorm:</strong> ${n.ccda_rxnorm_score}%</p>
+          <p><strong>Records Scored:</strong> ${n.total_records.toLocaleString()}</p>
+          <div style="margin-top:10px;">
+            <strong>Non-Compliant Codes Detected:</strong>
+            <ul style="margin-left:16px; margin-top:4px; font-size:0.82rem; color:#EF4444;">
+              ${(n.non_standard_codes || []).map(c => `<li><code>${c}</code></li>`).join('') || '<li>None</li>'}
+            </ul>
+          </div>
+        `;
+      } else if (n.type === 'violation') {
+        detailsHtml += `
+          <p><strong>Flagged Invalid Code:</strong> <code>${n.code_value}</code></p>
+          <p><strong>Submitted by:</strong> ${n.source_provider}</p>
+          <p><strong>EHR System:</strong> ${n.ehr_vendor}</p>
+          <p style="margin-top:8px; color:#DC2626;"><strong>Action:</strong> Remap local EHR code to standard RxNorm CUI or UB-04 code.</p>
+        `;
+      } else if (n.type === 'clinical_rule') {
+        detailsHtml += `
+          <p><strong>Domain:</strong> <code>${n.domain}</code></p>
+          <p><strong>Quality Percent:</strong> ${n.quality_percent}% (Target: ${n.target_threshold}%)</p>
+          <p><strong>Valid Records:</strong> ${n.valid_count?.toLocaleString()}</p>
+          <p><strong>Invalid Records:</strong> ${n.invalid_count?.toLocaleString()}</p>
+        `;
+      } else if (n.type === 'drift') {
+        detailsHtml += `
+          <p><strong>Severity:</strong> <span class="badge badge-fail">${n.severity}</span></p>
+          <p><strong>Description:</strong> ${n.description}</p>
+          <p><strong>Recommended Action:</strong> ${n.recommended_action}</p>
+        `;
+      } else {
+        detailsHtml += `<p style="color:var(--text-muted);">${n.description || 'Standard ontology node'}</p>`;
+      }
+
+      side.innerHTML = detailsHtml;
+    }
+
+    function changeGraphLayout(layoutName) {
+      if (!cyInstance) return;
+      cyInstance.layout({ name: layoutName, animate: true }).run();
+    }
+
+    function filterGraphCategory(cat) {
+      if (!cyInstance) return;
+      if (cat === 'ALL') {
+        cyInstance.elements().show();
+      } else {
+        cyInstance.elements().hide();
+        cyInstance.nodes().filter(n => n.data('category') === cat).show().neighborhood().show();
+      }
+    }
+
+    function resetGraphView() {
+      if (!cyInstance) return;
+      cyInstance.fit(null, 30);
+    }
+
+    // Render Drift Alerts
+    function renderDriftAlerts() {
+      const container = document.getElementById('drift-cards-container');
+      if (!APP_DATA.report.drift_alerts || APP_DATA.report.drift_alerts.length === 0) {
+        container.innerHTML = '<div style="padding:20px; background:#D1FAE5; color:#065F46; border-radius:6px;">✅ No drift detected. All rules conform to active USCDI and rubric standards.</div>';
+        return;
+      }
+
+      let html = '';
+      APP_DATA.report.drift_alerts.forEach((d, idx) => {
+        const isCrit = d.severity === 'CRITICAL' || d.severity === 'HIGH';
+        html += `
+          <div class="drift-alert-card ${isCrit ? '' : 'warn'}">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong style="color:${isCrit ? '#991B1B' : '#92400E'};">[${d.severity}] ${d.title}</strong>
+              <span class="badge" style="background:${isCrit ? '#FEE2E2' : '#FEF3C7'}; color:${isCrit ? '#991B1B' : '#92400E'};">${d.drift_type}</span>
+            </div>
+            <p style="margin:6px 0; font-size:0.88rem; color:#334155;">${d.description}</p>
+            <div style="font-size:0.82rem; color:#1E293B; background:rgba(255,255,255,0.7); padding:8px; border-radius:4px; margin-top:6px;">
+              <strong>Recommended Action:</strong> ${d.recommended_action}
+            </div>
+          </div>
+        `;
+      });
+      container.innerHTML = html;
+    }
+
+    // Remediation Generator
+    function populateRemediationSelect() {
+      const sel = document.getElementById('remediation-facility-select');
+      APP_DATA.report.provider_scores.forEach(p => {
+        const opt = document.createElement('option');
+        opt.value = p.provider_id;
+        opt.textContent = `${p.provider_name} (${p.status}) - ${p.combined_p4p_score}%`;
+        sel.appendChild(opt);
+      });
+    }
+
+    function generateRemediationMemo() {
+      const provId = document.getElementById('remediation-facility-select').value;
+      const prov = APP_DATA.report.provider_scores.find(p => p.provider_id === provId);
+      if (!prov) return;
+
+      const output = document.getElementById('remediation-memo-output');
+      const flaggedCodesList = prov.non_standard_codes_detected.length > 0 
+        ? prov.non_standard_codes_detected.map(c => `  - Flagged EHR local code: <code>${c}</code> -> Remap to standard RxNorm or UB-04 code`).join('<br>')
+        : '  - No unmapped code tokens detected; verify message completeness and segment delimiters.';
+
+      output.innerHTML = `
+        <h4 style="margin-bottom:8px; color:#1E293B;">EHR Remediation Action Item: ${prov.provider_name} (ID: ${prov.provider_id})</h4>
+        <p><strong>EHR Vendor Platform:</strong> <span class="tag-ehr">${prov.ehr_system}</span> &bull; <strong>Current Score:</strong> ${prov.combined_p4p_score}% (${prov.status})</p>
+        <hr style="margin:10px 0; border:none; border-top:1px solid #CBD5E1;">
+        <p><strong>Primary Deficiencies:</strong></p>
+        <div style="color:#DC2626; margin:6px 0;">${prov.non_compliant_reasons.join('<br>') || 'None'}</div>
+        <p style="margin-top:10px;"><strong>Terminology Remediation Instructions:</strong></p>
+        <div style="background:white; padding:10px; border-radius:4px; border:1px solid #E2E8F0; margin-top:4px;">
+          ${flaggedCodesList}
+        </div>
+      `;
+    }
+
+    // Drawer functions
+    function openDrawer(providerId) {
+      const prov = APP_DATA.report.provider_scores.find(p => p.provider_id === providerId);
+      if (!prov) return;
+
+      document.getElementById('drawer-title').textContent = prov.provider_name;
+      document.getElementById('drawer-body').innerHTML = `
+        <div style="margin-bottom:16px;">
+          <p><strong>Provider ID:</strong> <code>${prov.provider_id}</code></p>
+          <p><strong>Facility Type:</strong> ${prov.facility_type}</p>
+          <p><strong>EHR Platform:</strong> <span class="tag-ehr">${prov.ehr_system}</span></p>
+          <p><strong>Total Audited Records:</strong> ${prov.total_records.toLocaleString()} (HL7: ${prov.hl7_records}, CCDA: ${prov.ccda_records})</p>
+        </div>
+        <div style="background:#F8FAFC; padding:12px; border-radius:6px; margin-bottom:16px;">
+          <p><strong>HL7 Disposition Quality:</strong> ${prov.hl7_disposition_score}%</p>
+          <p><strong>C-CDA RxNorm Quality:</strong> ${prov.ccda_rxnorm_score}%</p>
+          <p style="font-size:1.1rem; margin-top:4px;"><strong>Composite P4P Score:</strong> <span style="color:${prov.combined_p4p_score >= currentPassThreshold ? '#10B981' : '#EF4444'};">${prov.combined_p4p_score}%</span></p>
+        </div>
+        <h4 style="margin-bottom:6px;">Non-Compliance Root Causes:</h4>
+        <ul style="margin-left:18px; margin-bottom:16px; color:#EF4444;">
+          ${prov.non_compliant_reasons.map(r => `<li>${r}</li>`).join('') || '<li>All quality targets met.</li>'}
+        </ul>
+        <h4 style="margin-bottom:6px;">Detected Non-Standard Codes:</h4>
+        <div style="margin-bottom:16px;">
+          ${prov.non_standard_codes_detected.map(c => `<code>${c}</code> `).join('') || '<span style="color:#10B981;">No invalid codes</span>'}
+        </div>
+      `;
+      document.getElementById('drawer-overlay').style.display = 'flex';
+    }
+
+    function closeDrawer() {
+      document.getElementById('drawer-overlay').style.display = 'none';
+    }
+
+    // Export Helpers
+    function exportData(format) {
+      if (format === 'json') {
+        const blob = new Blob([JSON.stringify(APP_DATA.report, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `scorecard_${APP_DATA.report.plan_name.toLowerCase().replace(/\s+/g, '_')}_${APP_DATA.report.evaluated_period}.json`;
+        a.click();
+      } else if (format === 'csv') {
+        let csv = "Provider ID,Provider Name,EHR System,Combined Score (%),HL7 Score (%),CCDA Score (%),Status\n";
+        APP_DATA.report.provider_scores.forEach(p => {
+          csv += `"${p.provider_id}","${p.provider_name}","${p.ehr_system}",${p.combined_p4p_score},${p.hl7_disposition_score},${p.ccda_rxnorm_score},"${p.status}"\n`;
+        });
+        const blob = new Blob([csv], { type: 'text/csv' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `scorecard_${APP_DATA.report.plan_name.toLowerCase().replace(/\s+/g, '_')}_${APP_DATA.report.evaluated_period}.csv`;
+        a.click();
+      }
+    }
+
+    function copyText(elemId) {
+      const text = document.getElementById(elemId).textContent;
+      navigator.clipboard.writeText(text).then(() => {
+        alert('Copied to clipboard!');
+      });
+    }
+  </script>
 </body>
 </html>

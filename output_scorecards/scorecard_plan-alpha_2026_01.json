@@ -1,5 +1,5 @@
 {
-  "report_id": "REC-PLAN-ALPHA-2026-01-0D9D29",
+  "report_id": "REC-PLAN-ALPHA-2026-01-D009B9",
   "rubric_id": "RUBRIC-ALPHA-2026-Q1",
   "plan_name": "Alpha Care Advantage Health Plan",
   "rubric_version": "1.0",
@@ -161,85 +161,16 @@
     {
       "drift_type": "REGULATORY_VERSION_BUMP",
       "severity": "HIGH",
-      "title": "USCDI Version Shift (v3 -> v2)",
-      "description": "Health plan Alpha Care Advantage Health Plan updated USCDI baseline from v3 to v2.",
-      "affected_field_id": "REGULATORY_STANDARD",
-      "previous_value": "v3",
-      "new_value": "v2",
-      "recommended_action": "Update clinical ingestion pipelines and BigQuery views to conform with USCDI specs.",
-      "detected_at": "2026-08-18T15:33:07.978877+00:00"
-    },
-    {
-      "drift_type": "THRESHOLD_CHANGED",
-      "severity": "MEDIUM",
-      "title": "Overall P4P Pass Threshold Changed",
-      "description": "Overall score pass threshold changed from 88.0% to 85.0%.",
-      "affected_field_id": "OVERALL_THRESHOLD",
-      "previous_value": 88.0,
-      "new_value": 85.0,
-      "recommended_action": "Notify quality committee and audit providers near borderline thresholds.",
-      "detected_at": "2026-08-18T15:33:07.978919+00:00"
-    },
-    {
-      "drift_type": "CODE_SET_CHANGED",
-      "severity": "HIGH",
-      "title": "Allowed Code Whitelist Modified: HL7v2 Discharge Disposition Standard Code",
-      "description": "Allowed codes for F_HL7_DISP (HL7v2 Discharge Disposition Standard Code) modified. Added: None, Removed: ['51', '50'].",
-      "affected_field_id": "F_HL7_DISP",
-      "previous_value": [
-        "01",
-        "02",
-        "03",
-        "06",
-        "20",
-        "50",
-        "51"
-      ],
-      "new_value": [
-        "01",
-        "02",
-        "03",
-        "06",
-        "20"
-      ],
-      "recommended_action": "Regenerate BigQuery Gold view and SQL validation filters.",
-      "detected_at": "2026-08-18T15:33:07.978944+00:00"
-    },
-    {
-      "drift_type": "THRESHOLD_CHANGED",
-      "severity": "MEDIUM",
-      "title": "Minimum Field Threshold Changed: HL7v2 Discharge Disposition Standard Code",
-      "description": "Field pass threshold adjusted from 92.0% to 90.0%.",
-      "affected_field_id": "F_HL7_DISP",
-      "previous_value": 92.0,
-      "new_value": 90.0,
-      "recommended_action": "Adjust automated alerting thresholds in Looker dashboard.",
-      "detected_at": "2026-08-18T15:33:07.978951+00:00"
-    },
-    {
-      "drift_type": "THRESHOLD_CHANGED",
-      "severity": "MEDIUM",
-      "title": "Minimum Field Threshold Changed: C-CDA Medication RxNorm Terminology Compliance",
-      "description": "Field pass threshold adjusted from 98.0% to 95.0%.",
-      "affected_field_id": "F_CCDA_RXN",
-      "previous_value": 98.0,
-      "new_value": 95.0,
-      "recommended_action": "Adjust automated alerting thresholds in Looker dashboard.",
-      "detected_at": "2026-08-18T15:33:07.978966+00:00"
-    },
-    {
-      "drift_type": "REGULATORY_VERSION_BUMP",
-      "severity": "HIGH",
       "title": "USCDI Compliance Gap: Rubric v2 vs Standard v3",
       "description": "Plan rubric is pegged to USCDI v2, but federal standard requires USCDI v3 (2022).",
       "affected_field_id": "USCDI_VERSION",
       "previous_value": "v2",
       "new_value": "v3",
       "recommended_action": "Prepare migration plan to update scoring criteria to match USCDI v3",
-      "detected_at": "2026-08-18T15:33:07.978978+00:00"
+      "detected_at": "2026-08-21T21:10:48.253654+00:00"
     }
   ],
   "recommended_sql_view": "",
   "lookml_view_definition": "",
-  "timestamp": "2026-08-18T15:33:07.979020+00:00"
+  "timestamp": "2026-08-21T21:10:48.253719+00:00"
 }
