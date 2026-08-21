@@ -298,10 +298,10 @@ class CanvasDashboardGenerator:
       display: grid;
       grid-template-columns: 1fr 340px;
       gap: 16px;
-      height: 620px;
+      height: 640px;
     }}
     #cy-container {{
-      background: #FFFFFF;
+      background: #FAFAFC;
       border: 1px solid var(--border);
       border-radius: 10px;
       width: 100%;
@@ -312,7 +312,7 @@ class CanvasDashboardGenerator:
       background: var(--card-bg);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 16px;
+      padding: 18px;
       overflow-y: auto;
       height: 100%;
     }}
@@ -321,32 +321,33 @@ class CanvasDashboardGenerator:
       top: 12px;
       left: 12px;
       z-index: 10;
-      background: rgba(255,255,255,0.92);
-      backdrop-filter: blur(4px);
+      background: rgba(255,255,255,0.94);
+      backdrop-filter: blur(6px);
       padding: 6px 10px;
       border-radius: 8px;
       border: 1px solid var(--border);
       display: flex;
       gap: 8px;
-      box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
     }}
     .graph-legend {{
       position: absolute;
       bottom: 12px;
       left: 12px;
       z-index: 10;
-      background: rgba(255,255,255,0.92);
-      backdrop-filter: blur(4px);
+      background: rgba(255,255,255,0.94);
+      backdrop-filter: blur(6px);
       padding: 8px 12px;
       border-radius: 8px;
       border: 1px solid var(--border);
-      font-size: 0.75rem;
+      font-size: 0.72rem;
       display: flex;
       flex-wrap: wrap;
       gap: 10px;
-      max-width: 480px;
+      max-width: 560px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
     }}
-    .legend-item {{ display: flex; align-items: center; gap: 5px; }}
+    .legend-item {{ display: flex; align-items: center; gap: 5px; font-weight: 500; }}
     .legend-dot {{ width: 10px; height: 10px; border-radius: 50%; display: inline-block; }}
 
     /* Drift Explorer */
@@ -410,7 +411,7 @@ class CanvasDashboardGenerator:
 
     @media (max-width: 960px) {{
       .graph-wrapper {{ grid-template-columns: 1fr; height: auto; }}
-      #cy-container {{ height: 450px; }}
+      #cy-container {{ height: 480px; }}
     }}
   </style>
 </head>
@@ -563,36 +564,39 @@ class CanvasDashboardGenerator:
           <div class="graph-toolbar">
             <select class="select-input" id="graph-layout-select" onchange="changeGraphLayout(this.value)">
               <option value="cose">Force-Directed Layout</option>
-              <option value="breadthfirst">Hierarchical Hierarchy</option>
+              <option value="breadthfirst">Hierarchical Tree</option>
               <option value="concentric">Concentric Rings</option>
-              <option value="circle">Circular Layout</option>
+              <option value="circle">Circular Ring</option>
             </select>
             <select class="select-input" id="graph-category-filter" onchange="filterGraphCategory(this.value)">
-              <option value="ALL">All Node Categories</option>
+              <option value="ALL">All Categories</option>
               <option value="Federal Regulatory Standard">Federal Standards</option>
               <option value="Standard Vocabulary">Standard Vocabularies</option>
-              <option value="Health Plan Quality Rubric">Health Plan Rubric</option>
+              <option value="Health Plan Quality Rubric">Health Plan Rubrics</option>
               <option value="Clinical Quality Rule">Clinical Rules</option>
               <option value="EHR System Vendor">EHR Vendors</option>
               <option value="Provider Facility">Provider Facilities</option>
-              <option value="Flagged Local Code Discrepancy">Flagged Local Codes</option>
+              <option value="Flagged Local Code Discrepancy">Invalid Codes</option>
               <option value="Regulatory & Rubric Drift">Drift Alerts</option>
             </select>
-            <button class="btn btn-secondary" onclick="resetGraphView()">🔄 Reset Zoom</button>
+            <button class="btn btn-secondary" onclick="resetGraphView()">🔄 Center & Fit</button>
           </div>
           <div class="graph-legend">
             <div class="legend-item"><span class="legend-dot" style="background:#2563EB;"></span> Standard (USCDI)</div>
             <div class="legend-item"><span class="legend-dot" style="background:#0284C7;"></span> Vocabulary (RxNorm/UB04)</div>
             <div class="legend-item"><span class="legend-dot" style="background:#7C3AED;"></span> Rubric</div>
-            <div class="legend-item"><span class="legend-dot" style="background:#0D9488;"></span> Clinical Rule</div>
-            <div class="legend-item"><span class="legend-dot" style="background:#D97706;"></span> EHR Vendor</div>
+            <div class="legend-item"><span class="legend-dot" style="background:#0D9488;"></span> Rule</div>
+            <div class="legend-item"><span class="legend-dot" style="background:#D97706;"></span> EHR</div>
             <div class="legend-item"><span class="legend-dot" style="background:#10B981;"></span> Pass Provider</div>
-            <div class="legend-item"><span class="legend-dot" style="background:#EF4444;"></span> Fail Provider / Violation</div>
+            <div class="legend-item"><span class="legend-dot" style="background:#F59E0B;"></span> Warn Provider</div>
+            <div class="legend-item"><span class="legend-dot" style="background:#EF4444;"></span> Fail Provider</div>
+            <div class="legend-item"><span class="legend-dot" style="background:#E11D48;"></span> Invalid Code</div>
+            <div class="legend-item"><span class="legend-dot" style="background:#EA580C;"></span> Drift</div>
           </div>
         </div>
         <div class="graph-sidebar" id="graph-sidebar-info">
-          <h3 style="font-size:1rem; margin-bottom:8px;">Node Inspector</h3>
-          <p style="font-size:0.85rem; color:var(--text-muted);">Click on any node in the knowledge graph to view its lineage, data bindings, and compliance telemetry.</p>
+          <h3 style="font-size:1.05rem; margin-bottom:8px; color:#1E293B;">Node Inspector</h3>
+          <p style="font-size:0.85rem; color:var(--text-muted);">Click on any circular node in the knowledge graph to focus its network connections, examine clinical rules, and view compliance remediation details.</p>
         </div>
       </div>
     </div>
@@ -691,7 +695,7 @@ class CanvasDashboardGenerator:
       document.getElementById(tabId).classList.add('active');
 
       if (tabId === 'tab-graph' && cyInstance) {{
-        setTimeout(() => {{ cyInstance.resize(); cyInstance.fit(null, 30); }}, 50);
+        setTimeout(() => {{ cyInstance.resize(); cyInstance.fit(null, 30); }}, 60);
       }}
     }}
 
@@ -780,9 +784,11 @@ class CanvasDashboardGenerator:
           data: {{
             id: n.id,
             label: n.label,
+            full_title: n.full_title || n.label,
             category: n.category,
             type: n.type,
             color: n.color || '#3B82F6',
+            size: n.size || 30,
             raw: n
           }}
         }});
@@ -794,7 +800,7 @@ class CanvasDashboardGenerator:
             id: e.id,
             source: e.source,
             target: e.target,
-            label: e.label,
+            label: e.label || '',
             relation: e.relation
           }}
         }});
@@ -807,66 +813,106 @@ class CanvasDashboardGenerator:
           {{
             selector: 'node',
             style: {{
-              'label': 'data(label)',
+              'shape': 'ellipse',
+              'width': 'data(size)',
+              'height': 'data(size)',
               'background-color': 'data(color)',
-              'color': '#0F172A',
+              'border-width': 2.5,
+              'border-color': '#FFFFFF',
+              'label': 'data(label)',
               'font-size': '10px',
+              'font-weight': '600',
+              'color': '#0F172A',
               'text-valign': 'bottom',
               'text-margin-y': 4,
-              'width': 26,
-              'height': 26,
-              'border-width': 2,
-              'border-color': '#FFFFFF'
+              'text-background-opacity': 0.85,
+              'text-background-color': '#FFFFFF',
+              'text-background-padding': 2,
+              'text-background-shape': 'roundrectangle',
+              'transition-property': 'opacity, border-width, border-color',
+              'transition-duration': '0.15s'
             }}
-          }},
-          {{
-            selector: 'node[type = "standard"]',
-            style: {{ 'width': 38, 'height': 38, 'shape': 'diamond', 'font-size': '11px', 'font-weight': 'bold' }}
-          }},
-          {{
-            selector: 'node[type = "rubric"]',
-            style: {{ 'width': 42, 'height': 42, 'shape': 'hexagon', 'font-size': '12px', 'font-weight': 'bold' }}
-          }},
-          {{
-            selector: 'node[type = "violation"]',
-            style: {{ 'width': 22, 'height': 22, 'shape': 'triangle', 'background-color': '#DC2626' }}
           }},
           {{
             selector: 'edge',
             style: {{
-              'width': 1.5,
+              'width': 1.3,
               'line-color': '#CBD5E1',
               'target-arrow-color': '#94A3B8',
               'target-arrow-shape': 'triangle',
+              'arrow-scale': 0.75,
               'curve-style': 'bezier',
+              'transition-property': 'opacity, width, line-color',
+              'transition-duration': '0.15s'
+            }}
+          }},
+          {{
+            selector: 'node.highlighted',
+            style: {{
+              'border-width': 4,
+              'border-color': '#2563EB',
+              'opacity': 1.0
+            }}
+          }},
+          {{
+            selector: 'edge.highlighted',
+            style: {{
+              'line-color': '#2563EB',
+              'target-arrow-color': '#2563EB',
+              'width': 2.2,
+              'opacity': 1.0,
+              'label': 'data(label)',
               'font-size': '8px',
-              'color': '#64748B',
+              'color': '#1E40AF',
               'text-rotation': 'autorotate'
             }}
           }},
           {{
-            selector: ':selected',
+            selector: '.dimmed',
             style: {{
-              'border-width': 4,
-              'border-color': '#2563EB',
-              'line-color': '#2563EB',
-              'target-arrow-color': '#2563EB',
-              'width': 2.5
+              'opacity': 0.18
             }}
           }}
         ],
         layout: {{
           name: 'cose',
           animate: false,
-          idealEdgeLength: 60,
-          nodeOverlap: 20
+          idealEdgeLength: 55,
+          nodeOverlap: 18,
+          refresh: 20
         }}
       }});
 
+      // Tap on node -> Focus & Highlight
       cyInstance.on('tap', 'node', function(evt) {{
         const node = evt.target;
+        highlightNode(node);
         showNodeDetails(node.data('raw'));
       }});
+
+      // Tap on background -> Reset Highlight
+      cyInstance.on('tap', function(evt) {{
+        if (evt.target === cyInstance) {{
+          resetHighlight();
+        }}
+      }});
+    }}
+
+    function highlightNode(node) {{
+      cyInstance.elements().removeClass('highlighted dimmed');
+      const neighborhood = node.neighborhood().add(node);
+      cyInstance.elements().not(neighborhood).addClass('dimmed');
+      node.addClass('highlighted');
+      node.connectedEdges().addClass('highlighted');
+    }}
+
+    function resetHighlight() {{
+      cyInstance.elements().removeClass('highlighted dimmed');
+      const side = document.getElementById('graph-sidebar-info');
+      side.innerHTML = `
+        <h3 style="font-size:1.05rem; margin-bottom:8px; color:#1E293B;">Node Inspector</h3>
+        <p style="font-size:0.85rem; color:var(--text-muted);">Click on any circular node in the knowledge graph to focus its network connections, examine clinical rules, and view compliance remediation details.</p>
+      `;
     }}
 
     function showNodeDetails(n) {{
@@ -874,37 +920,43 @@ class CanvasDashboardGenerator:
       let detailsHtml = `
         <div style="border-bottom:1px solid var(--border); padding-bottom:10px; margin-bottom:12px;">
           <span class="badge" style="background:${{n.color || '#3B82F6'}}; color:white;">${{n.category}}</span>
-          <h4 style="font-size:1.1rem; margin-top:8px;">${{n.label}}</h4>
+          <h4 style="font-size:1.05rem; margin-top:8px; color:#0F172A;">${{n.full_title || n.label}}</h4>
         </div>
       `;
 
       if (n.type === 'provider') {{
         detailsHtml += `
-          <p><strong>EHR Vendor:</strong> ${{n.ehr_system}}</p>
-          <p><strong>Combined P4P Score:</strong> ${{n.combined_p4p_score}}%</p>
+          <p><strong>Provider ID:</strong> <code>${{n.provider_id}}</code></p>
+          <p><strong>Facility Type:</strong> ${{n.facility_type}}</p>
+          <p><strong>EHR Platform:</strong> <span class="tag-ehr">${{n.ehr_system}}</span></p>
+          <p><strong>P4P Quality Score:</strong> <strong style="color:${{n.color}};">${{n.combined_p4p_score}}% (${{n.status}})</strong></p>
           <p><strong>HL7 Disposition:</strong> ${{n.hl7_disposition_score}}%</p>
           <p><strong>C-CDA RxNorm:</strong> ${{n.ccda_rxnorm_score}}%</p>
-          <p><strong>Records Scored:</strong> ${{n.total_records.toLocaleString()}}</p>
+          <p><strong>Records Audited:</strong> ${{n.total_records.toLocaleString()}}</p>
           <div style="margin-top:10px;">
-            <strong>Non-Compliant Codes Detected:</strong>
+            <strong>Detected Local Code Errors:</strong>
             <ul style="margin-left:16px; margin-top:4px; font-size:0.82rem; color:#EF4444;">
-              ${{(n.non_standard_codes || []).map(c => `<li><code>${{c}}</code></li>`).join('') || '<li>None</li>'}}
+              ${{(n.non_standard_codes || []).map(c => `<li><code>${{c}}</code></li>`).join('') || '<li>None detected</li>'}}
             </ul>
           </div>
         `;
       }} else if (n.type === 'violation') {{
         detailsHtml += `
           <p><strong>Flagged Invalid Code:</strong> <code>${{n.code_value}}</code></p>
-          <p><strong>Submitted by:</strong> ${{n.source_provider}}</p>
-          <p><strong>EHR System:</strong> ${{n.ehr_vendor}}</p>
-          <p style="margin-top:8px; color:#DC2626;"><strong>Action:</strong> Remap local EHR code to standard RxNorm CUI or UB-04 code.</p>
+          <p><strong>Source Hospital:</strong> ${{n.source_provider}}</p>
+          <p><strong>EHR Platform:</strong> ${{n.ehr_vendor}}</p>
+          <p style="margin-top:10px; color:#DC2626; background:#FEF2F2; padding:8px; border-radius:6px;">
+            <strong>Remediation:</strong> Map local EHR code to standard RxNorm CUI or UB-04 FL 17 code.
+          </p>
         `;
       }} else if (n.type === 'clinical_rule') {{
         detailsHtml += `
           <p><strong>Domain:</strong> <code>${{n.domain}}</code></p>
           <p><strong>Quality Percent:</strong> ${{n.quality_percent}}% (Target: ${{n.target_threshold}}%)</p>
+          <p><strong>Status:</strong> <span class="badge" style="background:${{n.color}}; color:white;">${{n.status}}</span></p>
           <p><strong>Valid Records:</strong> ${{n.valid_count?.toLocaleString()}}</p>
           <p><strong>Invalid Records:</strong> ${{n.invalid_count?.toLocaleString()}}</p>
+          <p><strong>Missing Records:</strong> ${{n.missing_count?.toLocaleString()}}</p>
         `;
       }} else if (n.type === 'drift') {{
         detailsHtml += `
@@ -912,8 +964,13 @@ class CanvasDashboardGenerator:
           <p><strong>Description:</strong> ${{n.description}}</p>
           <p><strong>Recommended Action:</strong> ${{n.recommended_action}}</p>
         `;
+      }} else if (n.type === 'ehr_vendor') {{
+        detailsHtml += `
+          <p><strong>EHR Platform:</strong> ${{n.vendor_name}}</p>
+          <p style="margin-top:6px; color:var(--text-muted);">EHR platform transmitting monthly clinical messages and C-CDA payloads.</p>
+        `;
       }} else {{
-        detailsHtml += `<p style="color:var(--text-muted);">${{n.description || 'Standard ontology node'}}</p>`;
+        detailsHtml += `<p style="color:var(--text-muted);">${{n.description || 'Standard ontology node.'}}</p>`;
       }}
 
       side.innerHTML = detailsHtml;
@@ -926,6 +983,7 @@ class CanvasDashboardGenerator:
 
     function filterGraphCategory(cat) {{
       if (!cyInstance) return;
+      resetHighlight();
       if (cat === 'ALL') {{
         cyInstance.elements().show();
       }} else {{
@@ -936,6 +994,7 @@ class CanvasDashboardGenerator:
 
     function resetGraphView() {{
       if (!cyInstance) return;
+      resetHighlight();
       cyInstance.fit(null, 30);
     }}
 

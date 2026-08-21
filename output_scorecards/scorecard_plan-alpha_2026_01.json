@@ -1,5 +1,5 @@
 {
-  "report_id": "REC-PLAN-ALPHA-2026-01-D009B9",
+  "report_id": "REC-PLAN-ALPHA-2026-01-1EB074",
   "rubric_id": "RUBRIC-ALPHA-2026-Q1",
   "plan_name": "Alpha Care Advantage Health Plan",
   "rubric_version": "1.0",
@@ -167,10 +167,10 @@
       "previous_value": "v2",
       "new_value": "v3",
       "recommended_action": "Prepare migration plan to update scoring criteria to match USCDI v3",
-      "detected_at": "2026-08-21T21:10:48.253654+00:00"
+      "detected_at": "2026-08-21T21:47:00.536286+00:00"
     }
   ],
   "recommended_sql_view": "",
   "lookml_view_definition": "",
-  "timestamp": "2026-08-21T21:10:48.253719+00:00"
+  "timestamp": "2026-08-21T21:47:00.536358+00:00"
 }

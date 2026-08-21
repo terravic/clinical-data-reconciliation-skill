@@ -3,6 +3,8 @@ Clinical Knowledge Graph Builder.
 Constructs interactive graph models connecting Federal Standards (USCDI),
 Standard Vocabularies (RxNorm, UB-04), Health Plan Rubric Rules,
 Provider Facilities, EHR Vendors, and Discrepancy / Local Code Violations.
+Optimized for clean, uncluttered visual display with concise labels,
+circular nodes, and semantic color-coding.
 """
 
 import re
@@ -15,8 +17,110 @@ def _slugify(text: str) -> str:
     return re.sub(r"[^a-zA-Z0-9_]+", "_", text).strip("_").lower()
 
 
+def _shorten_provider_name(name: str) -> str:
+    """Generates concise, human-readable node labels for hospital facilities."""
+    cleaned = name
+    for phrase in [
+        "Metropolitan Medical Center",
+        "Memorial Healthcare System",
+        "Community Hospital",
+        "Regional Medical Center",
+        "Ambulatory Clinic",
+        "Healthcare System",
+        "Medical Center",
+        "Health System",
+        "Hospital System",
+        "Hospital",
+        "Health Center",
+        "Clinic",
+    ]:
+        cleaned = re.sub(re.escape(phrase), "", cleaned, flags=re.IGNORECASE).strip(" &,-")
+
+    words = cleaned.split()
+    if len(words) > 3:
+        cleaned = " ".join(words[:3])
+    return cleaned or name[:14]
+
+
+def _shorten_ehr_name(ehr: str) -> str:
+    """Generates concise EHR vendor label."""
+    ehr_lower = ehr.lower()
+    if "epic" in ehr_lower:
+        return "Epic"
+    if "cerner" in ehr_lower or "oracle" in ehr_lower:
+        return "Cerner"
+    if "meditech" in ehr_lower:
+        return "MEDITECH"
+    if "athena" in ehr_lower:
+        return "Athena"
+    if "legacy" in ehr_lower or "custom" in ehr_lower or "in-house" in ehr_lower:
+        return "Legacy EHR"
+    if "allscripts" in ehr_lower or "veradigm" in ehr_lower:
+        return "Veradigm"
+    if "nextgen" in ehr_lower:
+        return "NextGen"
+    return ehr.split()[0] if ehr else "EHR"
+
+
+def _shorten_rule_name(field_id: str, field_name: str) -> str:
+    """Generates concise clinical rule label."""
+    f_lower = (field_id + " " + field_name).lower()
+    if "disp" in f_lower or "hl7" in f_lower or "0112" in f_lower or "ub" in f_lower:
+        return "HL7 Disp (PV1-36)"
+    if "rx" in f_lower or "ccda" in f_lower or "med" in f_lower:
+        return "C-CDA RxNorm"
+    if "diag" in f_lower or "icd" in f_lower:
+        return "ICD-10 Diagnosis"
+    if "lab" in f_lower or "loinc" in f_lower:
+        return "LOINC Labs"
+    return field_name.split()[0] if field_name else field_id
+
+
+def _shorten_plan_name(plan_name: str, rubric_id: str) -> str:
+    """Generates concise health plan rubric label."""
+    cleaned = re.sub(r"(Health Plan|Advantage|Care|Plan|Quality Rubric|P4P)", "", plan_name, flags=re.IGNORECASE).strip()
+    first_word = cleaned.split()[0] if cleaned else rubric_id[:8]
+    return f"{first_word} P4P"
+
+
+def _shorten_violation_code(code: str) -> str:
+    """Extracts a short, readable code token for graph nodes."""
+    # If code contains quotes e.g. "'99'" or "'[BLANK/MISSING]'"
+    m_quote = re.search(r"'([^']+)'", code)
+    if m_quote:
+        val = m_quote.group(1).strip()
+        if "BLANK" in val or "MISSING" in val:
+            return "MISSING"
+        return f"Code {val}" if val.isdigit() and len(val) <= 3 else val[:14]
+
+    # If code format: "C-CDA-Med: CERNER_RX_9918: ..."
+    parts = [p.strip() for p in code.split(":") if p.strip()]
+    for p in parts:
+        if any(keyword in p for keyword in ["C-CDA", "HL7", "Med", "Disp"]):
+            continue
+        token = p.split()[0].strip("[]()")
+        if token and len(token) > 1 and not token.lower().startswith("local"):
+            return token[:14]
+        elif token:
+            return token[:14]
+
+    return code.split()[0][:14] if code else "ERR"
+
+
 class ClinicalKnowledgeGraphBuilder:
     """Builds graph nodes and edges for interactive visualization."""
+
+    # Semantic Color Palette
+    COLOR_STANDARD = "#2563EB"       # Federal Standard (Royal Blue)
+    COLOR_TERMINOLOGY = "#0284C7"    # Standard Vocabulary (Sky Blue)
+    COLOR_RUBRIC = "#7C3AED"         # Health Plan Rubric (Purple)
+    COLOR_RULE = "#0D9488"           # Clinical Quality Rule (Teal)
+    COLOR_EHR = "#D97706"            # EHR Vendor (Warm Amber)
+    COLOR_PASS = "#10B981"           # Passing Facility (Emerald Green)
+    COLOR_WARN = "#F59E0B"           # Warning Facility (Orange)
+    COLOR_FAIL = "#EF4444"           # Failing Facility (Crimson Red)
+    COLOR_VIOLATION = "#E11D48"      # Flagged Local Code / Error (Ruby Red)
+    COLOR_DRIFT = "#EA580C"          # Drift Alert (Red-Orange)
 
     @classmethod
     def build_graph(
@@ -33,14 +137,27 @@ class ClinicalKnowledgeGraphBuilder:
         edges: List[Dict[str, Any]] = []
         node_ids: Set[str] = set()
 
-        def add_node(node_id: str, label: str, node_type: str, category: str, **attrs):
+        def add_node(
+            node_id: str,
+            short_label: str,
+            full_title: str,
+            node_type: str,
+            category: str,
+            color: str,
+            size: int = 30,
+            **attrs,
+        ):
             if node_id not in node_ids:
                 node_ids.add(node_id)
                 nodes.append({
                     "id": node_id,
-                    "label": label,
+                    "label": short_label,
+                    "full_title": full_title,
                     "type": node_type,
                     "category": category,
+                    "color": color,
+                    "size": size,
+                    "shape": "ellipse",  # All nodes are circular
                     **attrs,
                 })
 
@@ -51,80 +168,89 @@ class ClinicalKnowledgeGraphBuilder:
                     "source": source,
                     "target": target,
                     "relation": relation,
-                    "label": label or relation,
+                    "label": label,
                     **attrs,
                 })
 
-        # 1. Federal Standard Node
+        # 1. Federal Standard Node (Circular, Blue, 36px)
         uscdi_ver = report.uscdi_version or "v3"
         std_uscdi_id = f"std_uscdi_{_slugify(uscdi_ver)}"
         add_node(
             node_id=std_uscdi_id,
-            label=f"USCDI {uscdi_ver.upper()}",
+            short_label=f"USCDI {uscdi_ver.upper()}",
+            full_title=f"ONC United States Core Data for Interoperability (USCDI {uscdi_ver.upper()})",
             node_type="standard",
             category="Federal Regulatory Standard",
+            color=cls.COLOR_STANDARD,
+            size=36,
             version=uscdi_ver,
-            description=f"Federal ONC United States Core Data for Interoperability {uscdi_ver.upper()} specification",
-            color="#2563EB",
-            icon="shield",
+            description=f"Federal ONC USCDI {uscdi_ver.upper()} baseline specification for certified health IT interoperability.",
         )
 
-        # 2. Standard Terminology Vocabularies
+        # 2. Standard Terminology Vocabularies (Circular, Sky Blue, 32px)
         voc_rxnorm_id = "voc_rxnorm"
         add_node(
             node_id=voc_rxnorm_id,
-            label="RxNorm (OID 2.16.840.1.113883.6.88)",
+            short_label="RxNorm",
+            full_title="RxNorm Terminology (OID 2.16.840.1.113883.6.88)",
             node_type="terminology",
             category="Standard Vocabulary",
-            standard_type="Medication Terminology",
+            color=cls.COLOR_TERMINOLOGY,
+            size=32,
+            standard_type="Medication Concept Identifier (RxCUI)",
             oid="2.16.840.1.113883.6.88",
-            description="Normalized naming system for generic and branded drugs (NLM / ONC standard)",
-            color="#0284C7",
-            icon="database",
+            description="Normalized naming system for generic and branded drugs (NLM / ONC standard).",
         )
 
         voc_ub04_id = "voc_ub04_hl7_0112"
         add_node(
             node_id=voc_ub04_id,
-            label="HL7 Table 0112 / UB-04 Discharge Status",
+            short_label="UB-04 / Disp",
+            full_title="HL7 Table 0112 / UB-04 Discharge Status Standards",
             node_type="terminology",
             category="Standard Vocabulary",
+            color=cls.COLOR_TERMINOLOGY,
+            size=32,
             standard_type="Discharge Disposition",
-            description="Uniform Billing (UB-04) Patient Discharge Status and HL7 Table 0112 standards",
-            color="#0284C7",
-            icon="database",
+            description="Uniform Billing (UB-04 FL 17) Patient Discharge Status and HL7 Table 0112 standard codes.",
         )
 
         # Connect Federal Standard to Vocabularies
-        add_edge(std_uscdi_id, voc_rxnorm_id, "MANDATES_VOCABULARY", "Mandates RxNorm")
-        add_edge(std_uscdi_id, voc_ub04_id, "MANDATES_VOCABULARY", "Mandates UB-04/HL7 0112")
+        add_edge(std_uscdi_id, voc_rxnorm_id, "MANDATES_VOCABULARY", "mandates")
+        add_edge(std_uscdi_id, voc_ub04_id, "MANDATES_VOCABULARY", "mandates")
 
-        # 3. Health Plan Rubric Node
+        # 3. Health Plan Rubric Node (Circular, Purple, 38px)
         rubric_node_id = f"rubric_{_slugify(report.rubric_id)}"
+        short_plan_lbl = _shorten_plan_name(report.plan_name, report.rubric_id)
         add_node(
             node_id=rubric_node_id,
-            label=f"{report.plan_name} P4P Rubric",
+            short_label=short_plan_lbl,
+            full_title=f"{report.plan_name} ({report.rubric_id} v{report.rubric_version})",
             node_type="rubric",
             category="Health Plan Quality Rubric",
+            color=cls.COLOR_RUBRIC,
+            size=38,
             rubric_id=report.rubric_id,
             version=report.rubric_version,
             period=report.evaluated_period,
             overall_score=report.overall_p4p_score,
             status=report.overall_status.value,
-            color="#7C3AED",
-            icon="award",
         )
 
-        # 4. Clinical Field Quality Rules
+        # 4. Clinical Field Quality Rules (Circular, Teal, 32px)
         field_node_map = {}
         for fs in report.field_scores:
             field_id = f"rule_{_slugify(fs.field_id)}"
             field_node_map[fs.field_id] = field_id
+            short_rule_lbl = _shorten_rule_name(fs.field_id, fs.field_name)
             add_node(
                 node_id=field_id,
-                label=f"{fs.field_name}",
+                short_label=short_rule_lbl,
+                full_title=f"{fs.field_name} ({fs.field_id})",
                 node_type="clinical_rule",
                 category="Clinical Quality Rule",
+                color=cls.COLOR_RULE,
+                size=32,
                 field_id=fs.field_id,
                 domain=fs.domain.value,
                 quality_percent=fs.field_quality_percent,
@@ -135,47 +261,55 @@ class ClinicalKnowledgeGraphBuilder:
                 missing_count=fs.missing_count,
                 total_evaluated=fs.total_evaluated,
                 remediation_notes=fs.remediation_notes,
-                color="#0D9488",
-                icon="check-circle",
             )
             # Rubric enforces field rule
-            add_edge(rubric_node_id, field_id, "ENFORCES_RULE", f"Target: {fs.target_threshold}%")
+            add_edge(rubric_node_id, field_id, "ENFORCES_RULE", "enforces")
 
             # Link field rules to appropriate standard vocabularies
             if "disposition" in fs.field_id.lower() or "hl7" in fs.field_id.lower():
-                add_edge(field_id, voc_ub04_id, "REQUIRES_TERMINOLOGY", "Table 0112 / UB-04")
+                add_edge(field_id, voc_ub04_id, "REQUIRES_TERMINOLOGY", "requires")
             if "rx" in fs.field_id.lower() or "med" in fs.field_id.lower() or "ccda" in fs.field_id.lower():
-                add_edge(field_id, voc_rxnorm_id, "REQUIRES_TERMINOLOGY", "RxNorm OID")
+                add_edge(field_id, voc_rxnorm_id, "REQUIRES_TERMINOLOGY", "requires")
 
-        # 5. EHR Vendors
+        # 5. EHR Vendors (Circular, Amber, 30px)
         ehr_node_map = {}
         distinct_ehrs = sorted({p.ehr_system for p in report.provider_scores if p.ehr_system})
         for ehr in distinct_ehrs:
             ehr_id = f"ehr_{_slugify(ehr)}"
             ehr_node_map[ehr] = ehr_id
+            short_ehr_lbl = _shorten_ehr_name(ehr)
             add_node(
                 node_id=ehr_id,
-                label=f"EHR: {ehr}",
+                short_label=short_ehr_lbl,
+                full_title=f"EHR Vendor: {ehr}",
                 node_type="ehr_vendor",
                 category="EHR System Vendor",
+                color=cls.COLOR_EHR,
+                size=30,
                 vendor_name=ehr,
-                color="#D97706",
-                icon="server",
             )
 
-        # 6. Provider Facilities & Flagged Code Nodes
+        # 6. Provider Facilities & Flagged Code Nodes (Circular, Green/Amber/Red, 34px)
         seen_invalid_codes: Set[str] = set()
 
         for p in report.provider_scores:
             prov_id = f"prov_{_slugify(p.provider_id)}"
-            prov_color = "#10B981" if p.status == ComplianceStatus.PASS else (
-                "#F59E0B" if p.status == ComplianceStatus.WARNING else "#EF4444"
+            prov_color = cls.COLOR_PASS if p.status == ComplianceStatus.PASS else (
+                cls.COLOR_WARN if p.status == ComplianceStatus.WARNING else cls.COLOR_FAIL
             )
+            short_prov_lbl = _shorten_provider_name(p.provider_name)
+            node_subtype = "provider_pass" if p.status == ComplianceStatus.PASS else (
+                "provider_warn" if p.status == ComplianceStatus.WARNING else "provider_fail"
+            )
+
             add_node(
                 node_id=prov_id,
-                label=p.provider_name,
+                short_label=short_prov_lbl,
+                full_title=f"{p.provider_name} (ID: {p.provider_id})",
                 node_type="provider",
                 category="Provider Facility",
+                color=prov_color,
+                size=34,
                 provider_id=p.provider_id,
                 facility_type=p.facility_type,
                 ehr_system=p.ehr_system,
@@ -186,22 +320,20 @@ class ClinicalKnowledgeGraphBuilder:
                 status=p.status.value,
                 non_compliant_reasons=p.non_compliant_reasons,
                 non_standard_codes=p.non_standard_codes_detected,
-                color=prov_color,
-                icon="home",
             )
 
             # Link Provider to EHR Vendor
             if p.ehr_system in ehr_node_map:
-                add_edge(prov_id, ehr_node_map[p.ehr_system], "USES_EHR", "EHR System")
+                add_edge(prov_id, ehr_node_map[p.ehr_system], "USES_EHR", "uses")
 
             # Link Provider to Field Rules
             for fs in report.field_scores:
                 rule_id = field_node_map.get(fs.field_id)
                 if rule_id:
                     score_val = p.hl7_disposition_score if "hl7" in fs.field_id.lower() else p.ccda_rxnorm_score
-                    add_edge(prov_id, rule_id, "SCORED_ON", f"{score_val}%")
+                    add_edge(prov_id, rule_id, "SCORED_ON", f"{int(score_val)}%")
 
-            # Link Provider to Flagged Local Codes
+            # Link Provider to Flagged Local Codes (Circular, Ruby Red, 24px)
             for code in p.non_standard_codes_detected:
                 code_slug = _slugify(code)
                 code_node_id = f"code_{code_slug}"
@@ -209,52 +341,55 @@ class ClinicalKnowledgeGraphBuilder:
                     seen_invalid_codes.add(code)
                     add_node(
                         node_id=code_node_id,
-                        label=f"Invalid Code: {code}",
+                        short_label=_shorten_violation_code(code),
+                        full_title=f"Flagged Invalid Code: {code}",
                         node_type="violation",
                         category="Flagged Local Code Discrepancy",
+                        color=cls.COLOR_VIOLATION,
+                        size=24,
                         code_value=code,
                         source_provider=p.provider_name,
                         ehr_vendor=p.ehr_system,
-                        color="#DC2626",
-                        icon="alert-triangle",
                     )
                     # Associate code with likely target rule
                     if any(kw in code.lower() for kw in ["metf", "rx", "med", "cui", "local", "amox", "lisa"]):
                         rx_rule = next((r_id for f_id, r_id in field_node_map.items() if "rx" in f_id.lower() or "ccda" in f_id.lower()), None)
                         if rx_rule:
-                            add_edge(code_node_id, rx_rule, "VIOLATES_RULE", "Non-RxNorm Code")
+                            add_edge(code_node_id, rx_rule, "VIOLATES_RULE", "violates")
                     else:
                         hl7_rule = next((r_id for f_id, r_id in field_node_map.items() if "hl7" in f_id.lower() or "disp" in f_id.lower()), None)
                         if hl7_rule:
-                            add_edge(code_node_id, hl7_rule, "VIOLATES_RULE", "Non-Table 0112 Code")
+                            add_edge(code_node_id, hl7_rule, "VIOLATES_RULE", "violates")
 
                 # Edge from Provider to Invalid Code
-                add_edge(prov_id, code_node_id, "EMITTED_CODE", "Discrepancy")
+                add_edge(prov_id, code_node_id, "EMITTED_CODE", "emitted")
 
-        # 7. Drift Alerts
+        # 7. Drift Alerts (Circular, Red-Orange, 28px)
         for idx, alert in enumerate(report.drift_alerts):
             drift_id = f"drift_alert_{idx + 1}"
-            drift_color = "#DC2626" if alert.severity.value in ("CRITICAL", "HIGH") else "#F59E0B"
+            drift_color = cls.COLOR_FAIL if alert.severity.value in ("CRITICAL", "HIGH") else cls.COLOR_DRIFT
+            short_drift_lbl = "USCDI Drift" if "uscdi" in alert.title.lower() else "Rubric Drift"
             add_node(
                 node_id=drift_id,
-                label=f"[{alert.severity.value}] {alert.title}",
+                short_label=short_drift_lbl,
+                full_title=f"[{alert.severity.value}] {alert.title}",
                 node_type="drift",
                 category="Regulatory & Rubric Drift",
+                color=drift_color,
+                size=28,
                 severity=alert.severity.value,
                 drift_type=alert.drift_type.value,
                 description=alert.description,
                 recommended_action=alert.recommended_action,
                 affected_field=alert.affected_field_id,
-                color=drift_color,
-                icon="alert-octagon",
             )
-            add_edge(rubric_node_id, drift_id, "HAS_DRIFT_ALERT", f"[{alert.severity.value}]")
+            add_edge(rubric_node_id, drift_id, "HAS_DRIFT_ALERT", "alert")
 
             # Link drift alert to affected rule if available
             if alert.affected_field_id in field_node_map:
-                add_edge(drift_id, field_node_map[alert.affected_field_id], "AFFECTS_RULE", "Schema Drift")
+                add_edge(drift_id, field_node_map[alert.affected_field_id], "AFFECTS_RULE", "drift")
             else:
-                add_edge(drift_id, std_uscdi_id, "REGULATORY_DRIFT", "Version Drift")
+                add_edge(drift_id, std_uscdi_id, "REGULATORY_DRIFT", "drift")
 
         summary_stats = {
             "total_nodes": len(nodes),
