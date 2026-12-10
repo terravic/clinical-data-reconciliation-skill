@@ -1,13 +1,16 @@
 """
 Canvas UI Dashboard Generator.
 Renders standalone, interactive HTML5/JS/CSS executive dashboards and knowledge graph
-visualizations designed for agent harness Canvas iframes (Gemini Enterprise App, Spark, Antigravity).
+visualizations designed for agent harness Canvas iframes.
 """
 
+import html as html_lib
 import json
 from typing import Any, Dict, Optional
+from ..bigquery.view_updater import BigQueryViewUpdater
 from ..rules.models import ComplianceStatus, HealthPlanRubric, ReconciliationReport, USCDISpecification
 from .knowledge_graph import ClinicalKnowledgeGraphBuilder
+from .looker_sync import LookerSemanticLayerSync
 
 
 class CanvasDashboardGenerator:
@@ -27,6 +30,26 @@ class CanvasDashboardGenerator:
     def generate_html(self) -> str:
         """Generates a complete, self-contained single-page Canvas application."""
         rep = self.report
+        sql_view_text = rep.recommended_sql_view
+        lookml_text = rep.lookml_view_definition
+        if self.rubric is not None:
+            if not sql_view_text:
+                try:
+                    sql_view_text = BigQueryViewUpdater().generate_gold_view_ddl(
+                        rubric=self.rubric,
+                        transaction_month=rep.evaluated_period,
+                    )
+                except ValueError:
+                    sql_view_text = ""
+            if not lookml_text:
+                try:
+                    lookml_text = LookerSemanticLayerSync().generate_lookml_view(
+                        rubric=self.rubric,
+                        transaction_month=rep.evaluated_period,
+                    )
+                except ValueError:
+                    lookml_text = ""
+
         report_dict = {
             "report_id": rep.report_id,
             "rubric_id": rep.rubric_id,
@@ -39,8 +62,8 @@ class CanvasDashboardGenerator:
             "overall_p4p_score": rep.overall_p4p_score,
             "overall_status": rep.overall_status.value,
             "timestamp": rep.timestamp,
-            "recommended_sql_view": rep.recommended_sql_view,
-            "lookml_view_definition": rep.lookml_view_definition,
+            "recommended_sql_view": sql_view_text,
+            "lookml_view_definition": lookml_text,
             "field_scores": [
                 {
                     "field_id": fs.field_id,
@@ -96,21 +119,40 @@ class CanvasDashboardGenerator:
             "report": report_dict,
             "graph": self.graph_data,
         }
-        json_data_str = json.dumps(full_payload, indent=2).replace("</script>", "<\\/script>")
+        json_data_str = (
+            json.dumps(full_payload, indent=2)
+            .replace("&", "\\u0026")
+            .replace("<", "\\u003c")
+            .replace(">", "\\u003e")
+            .replace("\u2028", "\\u2028")
+            .replace("\u2029", "\\u2029")
+        )
 
-        # Fallback default pass threshold
-        target_thresh = 85.0
-        if rep.field_scores:
-            target_thresh = rep.field_scores[0].target_threshold
+        # Initialize simulator threshold from rubric overall_pass_threshold (never field_scores[0])
+        target_thresh = (
+            float(self.rubric.overall_pass_threshold)
+            if self.rubric is not None
+            else 85.0
+        )
+
+        esc = lambda val: html_lib.escape(str(val), quote=True)
+        escaped_plan_name = esc(rep.plan_name)
+        escaped_rubric_id = esc(rep.rubric_id)
+        escaped_rubric_version = esc(rep.rubric_version)
+        escaped_period = esc(rep.evaluated_period)
+        escaped_uscdi = esc(rep.uscdi_version.upper())
+        escaped_overall_status = esc(rep.overall_status.value)
+        escaped_sql_view = esc(sql_view_text or "-- BigQuery DDL will appear here")
+        escaped_lookml = esc(lookml_text or "# LookML view will appear here")
 
         html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Clinical Data Reconciliation Canvas Dashboard - {rep.plan_name}</title>
+  <title>Clinical Data Reconciliation Canvas Dashboard - {escaped_plan_name}</title>
   <!-- Cytoscape for interactive Knowledge Graph Visualization -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.28.1/cytoscape.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.28.1/cytoscape.min.js" integrity="sha512-RcuA+PEnJcg1caTn53YLhZ3bYVFXphzcPL1BjBoAwFiA3bErav+AndZz1xrqpAtv/8Waep2X+9zn8KWpwacUSA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <style>
     :root {{
       --primary: #2563EB;
@@ -421,23 +463,23 @@ class CanvasDashboardGenerator:
     <header class="top-header">
       <div class="header-title">
         <h1>🏥 Clinical Data Quality & P4P Executive Dashboard</h1>
-        <p>Health Plan: <strong>{rep.plan_name}</strong> ({rep.rubric_id} v{rep.rubric_version}) &bull; Period: <strong>{rep.evaluated_period}</strong> &bull; USCDI: <strong>{rep.uscdi_version.upper()}</strong></p>
+        <p>Health Plan: <strong>{escaped_plan_name}</strong> ({escaped_rubric_id} v{escaped_rubric_version}) &bull; Period: <strong>{escaped_period}</strong> &bull; USCDI: <strong>{escaped_uscdi}</strong></p>
       </div>
       <div class="header-actions">
         <button class="btn btn-outline" onclick="exportData('json')">📥 Export JSON</button>
         <button class="btn btn-outline" onclick="exportData('csv')">📄 Export CSV</button>
         <span class="badge" id="header-status-badge" style="background:{'#10B981' if rep.overall_status == ComplianceStatus.PASS else ('#F59E0B' if rep.overall_status == ComplianceStatus.WARNING else '#EF4444')}; color:white; font-size:0.9rem; padding:6px 14px;">
-          {rep.overall_status.value} ({rep.overall_p4p_score}%)
+          {escaped_overall_status} ({rep.overall_p4p_score}%)
         </span>
       </div>
     </header>
 
     <!-- Navigation Tabs -->
     <nav class="nav-tabs">
-      <button class="tab-btn active" onclick="switchTab('tab-overview')">📊 Executive P4P Dashboard</button>
-      <button class="tab-btn" onclick="switchTab('tab-graph')">🕸️ Clinical Knowledge Graph</button>
-      <button class="tab-btn" onclick="switchTab('tab-drift')">⚖️ Regulatory & Rubric Drift ({len(rep.drift_alerts)})</button>
-      <button class="tab-btn" onclick="switchTab('tab-remediation')">🛠️ Provider Remediation & SQL</button>
+      <button class="tab-btn active" onclick="switchTab('tab-overview', this)">📊 Executive P4P Dashboard</button>
+      <button class="tab-btn" onclick="switchTab('tab-graph', this)">🕸️ Clinical Knowledge Graph</button>
+      <button class="tab-btn" onclick="switchTab('tab-drift', this)">⚖️ Regulatory & Rubric Drift ({len(rep.drift_alerts)})</button>
+      <button class="tab-btn" onclick="switchTab('tab-remediation', this)">🛠️ Provider Remediation & SQL</button>
     </nav>
 
     <!-- TAB 1: EXECUTIVE DASHBOARD -->
@@ -474,7 +516,7 @@ class CanvasDashboardGenerator:
         </div>
         <div class="sim-controls">
           <label style="font-size:0.85rem; font-weight:600;">Pass Threshold:</label>
-          <input type="range" class="sim-slider" id="threshold-slider" min="50" max="100" step="1" value="{int(target_thresh)}" oninput="updateThresholdSim(this.value)">
+          <input type="range" class="sim-slider" id="threshold-slider" min="50" max="100" step="0.5" value="{target_thresh}" oninput="updateThresholdSim(this.value)">
           <span class="sim-badge" id="sim-thresh-display">{target_thresh}%</span>
         </div>
       </div>
@@ -502,15 +544,15 @@ class CanvasDashboardGenerator:
             <tbody>
               {"".join([f'''
               <tr>
-                <td><strong>{fs.field_name}</strong><br><small style="color:#64748B;">{fs.field_id}</small></td>
-                <td><code>{fs.domain.value}</code></td>
+                <td><strong>{esc(fs.field_name)}</strong><br><small style="color:#64748B;">{esc(fs.field_id)}</small></td>
+                <td><code>{esc(fs.domain.value)}</code></td>
                 <td>{fs.target_threshold}%</td>
                 <td>{fs.total_evaluated:,}</td>
                 <td><span style="color:#10B981; font-weight:600;">{fs.valid_count:,}</span></td>
                 <td><span style="color:#EF4444; font-weight:600;">{fs.invalid_count:,}</span></td>
                 <td><span style="color:#F59E0B; font-weight:600;">{fs.missing_count:,}</span></td>
                 <td><strong>{fs.field_quality_percent}%</strong></td>
-                <td><span class="badge {'badge-pass' if fs.status == ComplianceStatus.PASS else ('badge-warn' if fs.status == ComplianceStatus.WARNING else 'badge-fail')}">{fs.status.value}</span></td>
+                <td><span class="badge {'badge-pass' if fs.status == ComplianceStatus.PASS else ('badge-warn' if fs.status == ComplianceStatus.WARNING else 'badge-fail')}">{esc(fs.status.value)}</span></td>
               </tr>
               ''' for fs in rep.field_scores])}
             </tbody>
@@ -561,6 +603,7 @@ class CanvasDashboardGenerator:
     <div id="tab-graph" class="tab-pane">
       <div class="graph-wrapper">
         <div id="cy-container">
+          <div id="cy-canvas" style="width:100%; height:100%;"></div>
           <div class="graph-toolbar">
             <select class="select-input" id="graph-layout-select" onchange="changeGraphLayout(this.value)">
               <option value="cose">Force-Directed Layout</option>
@@ -639,7 +682,7 @@ class CanvasDashboardGenerator:
         </div>
         <div class="code-box">
           <button class="copy-btn" onclick="copyText('bq-sql-code')">📋 Copy SQL</button>
-          <pre id="bq-sql-code">{rep.recommended_sql_view or '-- BigQuery DDL will appear here'}</pre>
+          <pre id="bq-sql-code">{escaped_sql_view}</pre>
         </div>
       </div>
 
@@ -649,7 +692,7 @@ class CanvasDashboardGenerator:
         </div>
         <div class="code-box">
           <button class="copy-btn" onclick="copyText('lookml-code')">📋 Copy LookML</button>
-          <pre id="lookml-code">{rep.lookml_view_definition or '# LookML view will appear here'}</pre>
+          <pre id="lookml-code">{escaped_lookml}</pre>
         </div>
       </div>
     </div>
@@ -677,21 +720,50 @@ class CanvasDashboardGenerator:
     let cyInstance = null;
     let currentPassThreshold = {target_thresh};
 
+    function escapeHtml(val) {{
+      return String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }}
+
+    function safeColor(val, fallback = '#3B82F6') {{
+      return /^#[0-9a-fA-F]{{3,8}}$/.test(String(val || '')) ? val : fallback;
+    }}
+
+    function csvCell(val) {{
+      return '"' + String(val ?? '').replace(/"/g, '""') + '"';
+    }}
+
     // Initialize application on load
     document.addEventListener('DOMContentLoaded', () => {{
+      document.getElementById('providers-tbody').addEventListener('click', (evt) => {{
+        const btn = evt.target.closest('.inspect-provider-btn');
+        if (btn) openDrawer(btn.dataset.providerId);
+      }});
       populateEHRFilter();
       populateRemediationSelect();
       updateThresholdSim(currentPassThreshold);
-      initCytoscape();
+      try {{
+        initCytoscape();
+      }} catch (err) {{
+        console.error('Knowledge Graph initialization failed:', err);
+        const canvas = document.getElementById('cy-canvas');
+        if (canvas) {{
+          canvas.innerHTML = '<div style="padding:80px 40px; text-align:center; color:#64748B;">Knowledge Graph could not be rendered.</div>';
+        }}
+      }}
       renderDriftAlerts();
       generateRemediationMemo();
     }});
 
     // Tab Navigation
-    function switchTab(tabId) {{
-      document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+    function switchTab(tabId, btn) {{
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
       document.querySelectorAll('.tab-pane').forEach(pane => pane.classList.remove('active'));
-      event.currentTarget.classList.add('active');
+      if (btn) btn.classList.add('active');
       document.getElementById(tabId).classList.add('active');
 
       if (tabId === 'tab-graph' && cyInstance) {{
@@ -745,14 +817,14 @@ class CanvasDashboardGenerator:
 
         html += `
           <tr>
-            <td><strong>${{p.provider_name}}</strong><br><small style="color:#64748B;">ID: ${{p.provider_id}} &bull; ${{p.facility_type}}</small></td>
-            <td><span class="tag-ehr">${{p.ehr_system}}</span></td>
-            <td>${{p.total_records.toLocaleString()}}</td>
-            <td><strong>${{p.hl7_disposition_score}}%</strong></td>
-            <td><strong>${{p.ccda_rxnorm_score}}%</strong></td>
-            <td><strong style="color:${{scoreColor}}; font-size:1.05rem;">${{p.combined_p4p_score}}%</strong></td>
-            <td><span class="badge ${{badgeClass}}">${{currentStatus}}</span></td>
-            <td><button class="btn btn-secondary" style="padding:4px 8px; font-size:0.75rem;" onclick="openDrawer('${{p.provider_id}}')">🔍 Inspect</button></td>
+            <td><strong>${{escapeHtml(p.provider_name)}}</strong><br><small style="color:#64748B;">ID: ${{escapeHtml(p.provider_id)}} &bull; ${{escapeHtml(p.facility_type)}}</small></td>
+            <td><span class="tag-ehr">${{escapeHtml(p.ehr_system)}}</span></td>
+            <td>${{Number(p.total_records).toLocaleString()}}</td>
+            <td><strong>${{escapeHtml(p.hl7_disposition_score)}}%</strong></td>
+            <td><strong>${{escapeHtml(p.ccda_rxnorm_score)}}%</strong></td>
+            <td><strong style="color:${{scoreColor}}; font-size:1.05rem;">${{escapeHtml(p.combined_p4p_score)}}%</strong></td>
+            <td><span class="badge ${{badgeClass}}">${{escapeHtml(currentStatus)}}</span></td>
+            <td><button class="btn btn-secondary inspect-provider-btn" style="padding:4px 8px; font-size:0.75rem;" data-provider-id="${{escapeHtml(p.provider_id)}}">🔍 Inspect</button></td>
           </tr>
         `;
       }});
@@ -760,8 +832,8 @@ class CanvasDashboardGenerator:
       tbody.innerHTML = html || '<tr><td colspan="8" style="text-align:center; color:#64748B; padding:20px;">No provider facilities matching filter criteria.</td></tr>';
 
       // Update KPI Tiles
-      const totalProviders = APP_DATA.report.provider_scores.length || 1;
-      const passRate = ((passCount / totalProviders) * 100).toFixed(1);
+      const totalProviders = APP_DATA.report.provider_scores.length;
+      const passRate = totalProviders > 0 ? ((passCount / totalProviders) * 100).toFixed(1) : '0.0';
       document.getElementById('kpi-passing-val').innerHTML = `${{passCount}} <span style="font-size:1rem; color:#64748B;">/ ${{totalProviders}}</span>`;
       document.getElementById('kpi-pass-rate-sub').textContent = `${{passRate}}% Facility Pass Rate`;
     }}
@@ -772,9 +844,9 @@ class CanvasDashboardGenerator:
 
     // Cytoscape Knowledge Graph Setup
     function initCytoscape() {{
-      const container = document.getElementById('cy-container');
+      const canvas = document.getElementById('cy-canvas');
       if (!window.cytoscape) {{
-        container.innerHTML = '<div style="padding:40px; text-align:center; color:#64748B;">Knowledge Graph renderer loaded in fallback mode.</div>';
+        canvas.innerHTML = '<div style="padding:80px 40px; text-align:center; color:#64748B;">Knowledge Graph renderer loaded in offline fallback mode.</div>';
         return;
       }}
 
@@ -787,7 +859,7 @@ class CanvasDashboardGenerator:
             full_title: n.full_title || n.label,
             category: n.category,
             type: n.type,
-            color: n.color || '#3B82F6',
+            color: safeColor(n.color, '#3B82F6'),
             size: n.size || 30,
             raw: n
           }}
@@ -807,7 +879,7 @@ class CanvasDashboardGenerator:
       }});
 
       cyInstance = cytoscape({{
-        container: container,
+        container: canvas,
         elements: elements,
         style: [
           {{
@@ -917,60 +989,61 @@ class CanvasDashboardGenerator:
 
     function showNodeDetails(n) {{
       const side = document.getElementById('graph-sidebar-info');
+      const nodeColor = safeColor(n.color, '#3B82F6');
       let detailsHtml = `
         <div style="border-bottom:1px solid var(--border); padding-bottom:10px; margin-bottom:12px;">
-          <span class="badge" style="background:${{n.color || '#3B82F6'}}; color:white;">${{n.category}}</span>
-          <h4 style="font-size:1.05rem; margin-top:8px; color:#0F172A;">${{n.full_title || n.label}}</h4>
+          <span class="badge" style="background:${{nodeColor}}; color:white;">${{escapeHtml(n.category)}}</span>
+          <h4 style="font-size:1.05rem; margin-top:8px; color:#0F172A;">${{escapeHtml(n.full_title || n.label)}}</h4>
         </div>
       `;
 
       if (n.type === 'provider') {{
         detailsHtml += `
-          <p><strong>Provider ID:</strong> <code>${{n.provider_id}}</code></p>
-          <p><strong>Facility Type:</strong> ${{n.facility_type}}</p>
-          <p><strong>EHR Platform:</strong> <span class="tag-ehr">${{n.ehr_system}}</span></p>
-          <p><strong>P4P Quality Score:</strong> <strong style="color:${{n.color}};">${{n.combined_p4p_score}}% (${{n.status}})</strong></p>
-          <p><strong>HL7 Disposition:</strong> ${{n.hl7_disposition_score}}%</p>
-          <p><strong>C-CDA RxNorm:</strong> ${{n.ccda_rxnorm_score}}%</p>
-          <p><strong>Records Audited:</strong> ${{n.total_records.toLocaleString()}}</p>
+          <p><strong>Provider ID:</strong> <code>${{escapeHtml(n.provider_id)}}</code></p>
+          <p><strong>Facility Type:</strong> ${{escapeHtml(n.facility_type)}}</p>
+          <p><strong>EHR Platform:</strong> <span class="tag-ehr">${{escapeHtml(n.ehr_system)}}</span></p>
+          <p><strong>P4P Quality Score:</strong> <strong style="color:${{nodeColor}};">${{escapeHtml(n.combined_p4p_score)}}% (${{escapeHtml(n.status)}})</strong></p>
+          <p><strong>HL7 Disposition:</strong> ${{escapeHtml(n.hl7_disposition_score)}}%</p>
+          <p><strong>C-CDA RxNorm:</strong> ${{escapeHtml(n.ccda_rxnorm_score)}}%</p>
+          <p><strong>Records Audited:</strong> ${{Number(n.total_records).toLocaleString()}}</p>
           <div style="margin-top:10px;">
             <strong>Detected Local Code Errors:</strong>
             <ul style="margin-left:16px; margin-top:4px; font-size:0.82rem; color:#EF4444;">
-              ${{(n.non_standard_codes || []).map(c => `<li><code>${{c}}</code></li>`).join('') || '<li>None detected</li>'}}
+              ${{(n.non_standard_codes || []).map(c => `<li><code>${{escapeHtml(c)}}</code></li>`).join('') || '<li>None detected</li>'}}
             </ul>
           </div>
         `;
       }} else if (n.type === 'violation') {{
         detailsHtml += `
-          <p><strong>Flagged Invalid Code:</strong> <code>${{n.code_value}}</code></p>
-          <p><strong>Source Hospital:</strong> ${{n.source_provider}}</p>
-          <p><strong>EHR Platform:</strong> ${{n.ehr_vendor}}</p>
+          <p><strong>Flagged Invalid Code:</strong> <code>${{escapeHtml(n.code_value)}}</code></p>
+          <p><strong>Source Hospital:</strong> ${{escapeHtml(n.source_provider)}}</p>
+          <p><strong>EHR Platform:</strong> ${{escapeHtml(n.ehr_vendor)}}</p>
           <p style="margin-top:10px; color:#DC2626; background:#FEF2F2; padding:8px; border-radius:6px;">
             <strong>Remediation:</strong> Map local EHR code to standard RxNorm CUI or UB-04 FL 17 code.
           </p>
         `;
       }} else if (n.type === 'clinical_rule') {{
         detailsHtml += `
-          <p><strong>Domain:</strong> <code>${{n.domain}}</code></p>
-          <p><strong>Quality Percent:</strong> ${{n.quality_percent}}% (Target: ${{n.target_threshold}}%)</p>
-          <p><strong>Status:</strong> <span class="badge" style="background:${{n.color}}; color:white;">${{n.status}}</span></p>
+          <p><strong>Domain:</strong> <code>${{escapeHtml(n.domain)}}</code></p>
+          <p><strong>Quality Percent:</strong> ${{escapeHtml(n.quality_percent)}}% (Target: ${{escapeHtml(n.target_threshold)}}%)</p>
+          <p><strong>Status:</strong> <span class="badge" style="background:${{nodeColor}}; color:white;">${{escapeHtml(n.status)}}</span></p>
           <p><strong>Valid Records:</strong> ${{n.valid_count?.toLocaleString()}}</p>
           <p><strong>Invalid Records:</strong> ${{n.invalid_count?.toLocaleString()}}</p>
           <p><strong>Missing Records:</strong> ${{n.missing_count?.toLocaleString()}}</p>
         `;
       }} else if (n.type === 'drift') {{
         detailsHtml += `
-          <p><strong>Severity:</strong> <span class="badge badge-fail">${{n.severity}}</span></p>
-          <p><strong>Description:</strong> ${{n.description}}</p>
-          <p><strong>Recommended Action:</strong> ${{n.recommended_action}}</p>
+          <p><strong>Severity:</strong> <span class="badge badge-fail">${{escapeHtml(n.severity)}}</span></p>
+          <p><strong>Description:</strong> ${{escapeHtml(n.description)}}</p>
+          <p><strong>Recommended Action:</strong> ${{escapeHtml(n.recommended_action)}}</p>
         `;
       }} else if (n.type === 'ehr_vendor') {{
         detailsHtml += `
-          <p><strong>EHR Platform:</strong> ${{n.vendor_name}}</p>
+          <p><strong>EHR Platform:</strong> ${{escapeHtml(n.vendor_name)}}</p>
           <p style="margin-top:6px; color:var(--text-muted);">EHR platform transmitting monthly clinical messages and C-CDA payloads.</p>
         `;
       }} else {{
-        detailsHtml += `<p style="color:var(--text-muted);">${{n.description || 'Standard ontology node.'}}</p>`;
+        detailsHtml += `<p style="color:var(--text-muted);">${{escapeHtml(n.description || 'Standard ontology node.')}}</p>`;
       }}
 
       side.innerHTML = detailsHtml;
@@ -1012,12 +1085,12 @@ class CanvasDashboardGenerator:
         html += `
           <div class="drift-alert-card ${{isCrit ? '' : 'warn'}}">
             <div style="display:flex; justify-content:space-between; align-items:center;">
-              <strong style="color:${{isCrit ? '#991B1B' : '#92400E'}};">[${{d.severity}}] ${{d.title}}</strong>
-              <span class="badge" style="background:${{isCrit ? '#FEE2E2' : '#FEF3C7'}}; color:${{isCrit ? '#991B1B' : '#92400E'}};">${{d.drift_type}}</span>
+              <strong style="color:${{isCrit ? '#991B1B' : '#92400E'}};">[${{escapeHtml(d.severity)}}] ${{escapeHtml(d.title)}}</strong>
+              <span class="badge" style="background:${{isCrit ? '#FEE2E2' : '#FEF3C7'}}; color:${{isCrit ? '#991B1B' : '#92400E'}};">${{escapeHtml(d.drift_type)}}</span>
             </div>
-            <p style="margin:6px 0; font-size:0.88rem; color:#334155;">${{d.description}}</p>
+            <p style="margin:6px 0; font-size:0.88rem; color:#334155;">${{escapeHtml(d.description)}}</p>
             <div style="font-size:0.82rem; color:#1E293B; background:rgba(255,255,255,0.7); padding:8px; border-radius:4px; margin-top:6px;">
-              <strong>Recommended Action:</strong> ${{d.recommended_action}}
+              <strong>Recommended Action:</strong> ${{escapeHtml(d.recommended_action)}}
             </div>
           </div>
         `;
@@ -1039,19 +1112,26 @@ class CanvasDashboardGenerator:
     function generateRemediationMemo() {{
       const provId = document.getElementById('remediation-facility-select').value;
       const prov = APP_DATA.report.provider_scores.find(p => p.provider_id === provId);
-      if (!prov) return;
-
       const output = document.getElementById('remediation-memo-output');
-      const flaggedCodesList = prov.non_standard_codes_detected.length > 0 
-        ? prov.non_standard_codes_detected.map(c => `  - Flagged EHR local code: <code>${{c}}</code> -> Remap to standard RxNorm or UB-04 code`).join('<br>')
+      if (!prov) {{
+        output.textContent = 'No provider facilities available for remediation memo generation.';
+        return;
+      }}
+
+      const flaggedCodesList = prov.non_standard_codes_detected.length > 0
+        ? prov.non_standard_codes_detected.map(c => `  - Flagged EHR local code: <code>${{escapeHtml(c)}}</code> -> Remap to standard RxNorm or UB-04 code`).join('<br>')
         : '  - No unmapped code tokens detected; verify message completeness and segment delimiters.';
 
+      const reasonsHtml = prov.non_compliant_reasons.length > 0
+        ? prov.non_compliant_reasons.map(r => escapeHtml(r)).join('<br>')
+        : 'None';
+
       output.innerHTML = `
-        <h4 style="margin-bottom:8px; color:#1E293B;">EHR Remediation Action Item: ${{prov.provider_name}} (ID: ${{prov.provider_id}})</h4>
-        <p><strong>EHR Vendor Platform:</strong> <span class="tag-ehr">${{prov.ehr_system}}</span> &bull; <strong>Current Score:</strong> ${{prov.combined_p4p_score}}% (${{prov.status}})</p>
+        <h4 style="margin-bottom:8px; color:#1E293B;">EHR Remediation Action Item: ${{escapeHtml(prov.provider_name)}} (ID: ${{escapeHtml(prov.provider_id)}})</h4>
+        <p><strong>EHR Vendor Platform:</strong> <span class="tag-ehr">${{escapeHtml(prov.ehr_system)}}</span> &bull; <strong>Current Score:</strong> ${{escapeHtml(prov.combined_p4p_score)}}% (${{escapeHtml(prov.status)}})</p>
         <hr style="margin:10px 0; border:none; border-top:1px solid #CBD5E1;">
         <p><strong>Primary Deficiencies:</strong></p>
-        <div style="color:#DC2626; margin:6px 0;">${{prov.non_compliant_reasons.join('<br>') || 'None'}}</div>
+        <div style="color:#DC2626; margin:6px 0;">${{reasonsHtml}}</div>
         <p style="margin-top:10px;"><strong>Terminology Remediation Instructions:</strong></p>
         <div style="background:white; padding:10px; border-radius:4px; border:1px solid #E2E8F0; margin-top:4px;">
           ${{flaggedCodesList}}
@@ -1067,23 +1147,23 @@ class CanvasDashboardGenerator:
       document.getElementById('drawer-title').textContent = prov.provider_name;
       document.getElementById('drawer-body').innerHTML = `
         <div style="margin-bottom:16px;">
-          <p><strong>Provider ID:</strong> <code>${{prov.provider_id}}</code></p>
-          <p><strong>Facility Type:</strong> ${{prov.facility_type}}</p>
-          <p><strong>EHR Platform:</strong> <span class="tag-ehr">${{prov.ehr_system}}</span></p>
-          <p><strong>Total Audited Records:</strong> ${{prov.total_records.toLocaleString()}} (HL7: ${{prov.hl7_records}}, CCDA: ${{prov.ccda_records}})</p>
+          <p><strong>Provider ID:</strong> <code>${{escapeHtml(prov.provider_id)}}</code></p>
+          <p><strong>Facility Type:</strong> ${{escapeHtml(prov.facility_type)}}</p>
+          <p><strong>EHR Platform:</strong> <span class="tag-ehr">${{escapeHtml(prov.ehr_system)}}</span></p>
+          <p><strong>Total Audited Records:</strong> ${{Number(prov.total_records).toLocaleString()}} (HL7: ${{escapeHtml(prov.hl7_records)}}, CCDA: ${{escapeHtml(prov.ccda_records)}})</p>
         </div>
         <div style="background:#F8FAFC; padding:12px; border-radius:6px; margin-bottom:16px;">
-          <p><strong>HL7 Disposition Quality:</strong> ${{prov.hl7_disposition_score}}%</p>
-          <p><strong>C-CDA RxNorm Quality:</strong> ${{prov.ccda_rxnorm_score}}%</p>
-          <p style="font-size:1.1rem; margin-top:4px;"><strong>Composite P4P Score:</strong> <span style="color:${{prov.combined_p4p_score >= currentPassThreshold ? '#10B981' : '#EF4444'}};">${{prov.combined_p4p_score}}%</span></p>
+          <p><strong>HL7 Disposition Quality:</strong> ${{escapeHtml(prov.hl7_disposition_score)}}%</p>
+          <p><strong>C-CDA RxNorm Quality:</strong> ${{escapeHtml(prov.ccda_rxnorm_score)}}%</p>
+          <p style="font-size:1.1rem; margin-top:4px;"><strong>Composite P4P Score:</strong> <span style="color:${{prov.combined_p4p_score >= currentPassThreshold ? '#10B981' : '#EF4444'}};">${{escapeHtml(prov.combined_p4p_score)}}%</span></p>
         </div>
         <h4 style="margin-bottom:6px;">Non-Compliance Root Causes:</h4>
         <ul style="margin-left:18px; margin-bottom:16px; color:#EF4444;">
-          ${{prov.non_compliant_reasons.map(r => `<li>${{r}}</li>`).join('') || '<li>All quality targets met.</li>'}}
+          ${{prov.non_compliant_reasons.map(r => `<li>${{escapeHtml(r)}}</li>`).join('') || '<li>All quality targets met.</li>'}}
         </ul>
         <h4 style="margin-bottom:6px;">Detected Non-Standard Codes:</h4>
         <div style="margin-bottom:16px;">
-          ${{prov.non_standard_codes_detected.map(c => `<code>${{c}}</code> `).join('') || '<span style="color:#10B981;">No invalid codes</span>'}}
+          ${{prov.non_standard_codes_detected.map(c => `<code>${{escapeHtml(c)}}</code> `).join('') || '<span style="color:#10B981;">No invalid codes</span>'}}
         </div>
       `;
       document.getElementById('drawer-overlay').style.display = 'flex';
@@ -1102,17 +1182,27 @@ class CanvasDashboardGenerator:
         a.href = url;
         a.download = `scorecard_${{APP_DATA.report.plan_name.toLowerCase().replace(/\\s+/g, '_')}}_${{APP_DATA.report.evaluated_period}}.json`;
         a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
       }} else if (format === 'csv') {{
         let csv = "Provider ID,Provider Name,EHR System,Combined Score (%),HL7 Score (%),CCDA Score (%),Status\\n";
         APP_DATA.report.provider_scores.forEach(p => {{
-          csv += `"${{p.provider_id}}","${{p.provider_name}}","${{p.ehr_system}}",${{p.combined_p4p_score}},${{p.hl7_disposition_score}},${{p.ccda_rxnorm_score}},"${{p.status}}"\\n`;
+          csv += [
+            csvCell(p.provider_id),
+            csvCell(p.provider_name),
+            csvCell(p.ehr_system),
+            p.combined_p4p_score,
+            p.hl7_disposition_score,
+            p.ccda_rxnorm_score,
+            csvCell(p.status),
+          ].join(',') + "\\n";
         }});
-        const blob = new Blob([csv], {{ type: 'text/csv' }});
+        const blob = new Blob([csv], {{ type: 'text/csv;charset=utf-8' }});
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
         a.download = `scorecard_${{APP_DATA.report.plan_name.toLowerCase().replace(/\\s+/g, '_')}}_${{APP_DATA.report.evaluated_period}}.csv`;
         a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
       }}
     }}
 

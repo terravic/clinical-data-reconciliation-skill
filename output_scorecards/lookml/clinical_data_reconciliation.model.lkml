@@ -1,5 +1,5 @@
 # ==============================================================================
-# LookML Model: Clinical Data Reconciliation Semantic Layer
+# LookML Model: clinical_data_reconciliation (Clinical Data Reconciliation Semantic Layer)
 # Connection: bigquery_clinical_dw
 # ==============================================================================
 

@@ -4,6 +4,7 @@ Detects regulatory drift (USCDI v2 vs v3), health plan rubric modifications,
 and flags non-compliant hospital/provider sources sending unmapped or invalid data.
 """
 
+import re
 from typing import Any, Dict, List, Optional, Tuple
 from .models import (
     ComplianceStatus,
@@ -19,6 +20,13 @@ from .models import (
 )
 
 
+def _parse_version_tuple(version: str) -> Tuple[int, ...]:
+    """Extracts numeric version components (e.g., 'v3.1' -> (3, 1)) for ordering."""
+    cleaned = version.strip().lower().lstrip("v")
+    parts = re.findall(r"\d+", cleaned)
+    return tuple(int(p) for p in parts)
+
+
 class DriftDetector:
     """Analyzes rubrics, standards, and evaluation outcomes for drift and discrepancies."""
 
@@ -29,8 +37,8 @@ class DriftDetector:
         """Detects changes between an older and newer health plan rubric."""
         alerts: List[DriftAlert] = []
 
-        # 1. Compare USCDI version requirements
-        if old_rubric.uscdi_version != new_rubric.uscdi_version:
+        # 1. Compare USCDI version requirements (case-insensitive)
+        if old_rubric.uscdi_version.strip().lower() != new_rubric.uscdi_version.strip().lower():
             alerts.append(
                 DriftAlert(
                     drift_type=DriftType.REGULATORY_VERSION_BUMP,
@@ -86,12 +94,12 @@ class DriftDetector:
                 )
             else:
                 new_r = new_rules_map[fid]
-                # Compare allowed codes
+                # Compare allowed codes (deterministically sorted)
                 old_set = set(old_r.allowed_codes)
                 new_set = set(new_r.allowed_codes)
                 if old_set != new_set:
-                    added = list(new_set - old_set)
-                    removed = list(old_set - new_set)
+                    added = sorted(new_set - old_set)
+                    removed = sorted(old_set - new_set)
                     alerts.append(
                         DriftAlert(
                             drift_type=DriftType.CODE_SET_CHANGED,
@@ -102,8 +110,8 @@ class DriftDetector:
                                 f"Added: {added or 'None'}, Removed: {removed or 'None'}."
                             ),
                             affected_field_id=fid,
-                            previous_value=sorted(list(old_set)),
-                            new_value=sorted(list(new_set)),
+                            previous_value=sorted(old_set),
+                            new_value=sorted(new_set),
                             recommended_action="Regenerate BigQuery Gold view and SQL validation filters.",
                         )
                     )
@@ -123,6 +131,26 @@ class DriftDetector:
                             previous_value=old_r.minimum_valid_percent,
                             new_value=new_r.minimum_valid_percent,
                             recommended_action="Adjust automated alerting thresholds in Looker dashboard.",
+                        )
+                    )
+
+                # Compare effective scoring weights
+                old_eff_w = old_rubric.get_effective_weight(old_r)
+                new_eff_w = new_rubric.get_effective_weight(new_r)
+                if abs(old_eff_w - new_eff_w) > 1e-9 or abs(old_r.weight - new_r.weight) > 1e-9:
+                    alerts.append(
+                        DriftAlert(
+                            drift_type=DriftType.WEIGHTING_ADJUSTED,
+                            severity=DriftSeverity.MEDIUM,
+                            title=f"Scoring Weight Adjusted: {new_r.field_name}",
+                            description=(
+                                f"Effective P4P weight for {fid} ({new_r.field_name}) changed from "
+                                f"{old_eff_w} to {new_eff_w}."
+                            ),
+                            affected_field_id=fid,
+                            previous_value=old_eff_w,
+                            new_value=new_eff_w,
+                            recommended_action="Update composite P4P weighting formulas in BigQuery Gold views.",
                         )
                     )
 
@@ -151,22 +179,29 @@ class DriftDetector:
         """Compares a rubric against a target USCDI specification version."""
         alerts: List[DriftAlert] = []
 
-        if rubric.uscdi_version != uscdi_spec.version:
-            alerts.append(
-                DriftAlert(
-                    drift_type=DriftType.REGULATORY_VERSION_BUMP,
-                    severity=DriftSeverity.HIGH,
-                    title=f"USCDI Compliance Gap: Rubric {rubric.uscdi_version} vs Standard {uscdi_spec.version}",
-                    description=(
-                        f"Plan rubric is pegged to USCDI {rubric.uscdi_version}, but federal standard "
-                        f"requires USCDI {uscdi_spec.version} ({uscdi_spec.release_year})."
-                    ),
-                    affected_field_id="USCDI_VERSION",
-                    previous_value=rubric.uscdi_version,
-                    new_value=uscdi_spec.version,
-                    recommended_action="Prepare migration plan to update scoring criteria to match USCDI " + uscdi_spec.version,
+        rubric_ver = rubric.uscdi_version.strip().lower()
+        spec_ver = uscdi_spec.version.strip().lower()
+
+        if rubric_ver != spec_ver:
+            rubric_tuple = _parse_version_tuple(rubric_ver)
+            spec_tuple = _parse_version_tuple(spec_ver)
+            # Only flag a compliance gap when the rubric lags the federal spec (or versions cannot be ordered).
+            if not (rubric_tuple and spec_tuple and rubric_tuple > spec_tuple):
+                alerts.append(
+                    DriftAlert(
+                        drift_type=DriftType.REGULATORY_VERSION_BUMP,
+                        severity=DriftSeverity.HIGH,
+                        title=f"USCDI Compliance Gap: Rubric {rubric.uscdi_version} vs Standard {uscdi_spec.version}",
+                        description=(
+                            f"Plan rubric is pegged to USCDI {rubric.uscdi_version}, but federal standard "
+                            f"requires USCDI {uscdi_spec.version} ({uscdi_spec.release_year})."
+                        ),
+                        affected_field_id="USCDI_VERSION",
+                        previous_value=rubric.uscdi_version,
+                        new_value=uscdi_spec.version,
+                        recommended_action="Prepare migration plan to update scoring criteria to match USCDI " + uscdi_spec.version,
+                    )
                 )
-            )
 
         # Check RxNorm mandate
         ccda_rule = rubric.get_rule_by_domain(DomainType.CCDA_MEDICATION_RXNORM)
@@ -182,6 +217,30 @@ class DriftDetector:
                         previous_value=ccda_rule.standard_vocabulary,
                         new_value="RxNorm (2.16.840.1.113883.6.88)",
                         recommended_action="Enforce RxNorm OID validation in C-CDA ingest pipeline.",
+                    )
+                )
+
+        # Check SDOH mandate (required starting in USCDI v3)
+        if uscdi_spec.sdoh_required:
+            has_sdoh = any(
+                r.domain == DomainType.DEMOGRAPHICS_USCDI
+                or "sdoh" in (f"{r.field_id} {r.field_name} {r.description}").lower()
+                for r in rubric.field_rules
+            )
+            if not has_sdoh:
+                alerts.append(
+                    DriftAlert(
+                        drift_type=DriftType.NEW_MANDATORY_FIELD,
+                        severity=DriftSeverity.MEDIUM,
+                        title=f"USCDI {uscdi_spec.version} SDOH Data Class Missing",
+                        description=(
+                            f"USCDI {uscdi_spec.version} mandates Social Determinants of Health (SDOH) "
+                            f"capture, but rubric {rubric.rubric_id} defines no SDOH/USCDI demographics rule."
+                        ),
+                        affected_field_id="USCDI_SDOH",
+                        previous_value=None,
+                        new_value="Health Status / Social Determinants of Health (SDOH)",
+                        recommended_action="Add a LOINC/SNOMED-CT SDOH validation rule to align with USCDI " + uscdi_spec.version + ".",
                     )
                 )
 

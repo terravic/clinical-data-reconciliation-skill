@@ -33,8 +33,8 @@ WITH hl7_summary AS (
     facility_name,
     ehr_vendor,
     COUNT(1) AS hl7_record_count,
-    COUNTIF(TRIM(UPPER(discharge_disposition_code)) IN ('01', '02', '03', '06', '20')) AS hl7_valid_count,
-    ROUND(SAFE_DIVIDE(COUNTIF(TRIM(UPPER(discharge_disposition_code)) IN ('01', '02', '03', '06', '20')) * 100.0, COUNT(1)), 2) AS hl7_score
+    COUNTIF(discharge_disposition_code IS NOT NULL AND TRIM(UPPER(discharge_disposition_code)) NOT IN ('', 'NULL', 'NONE') AND TRIM(UPPER(discharge_disposition_code)) IN ('01', '02', '03', '06', '20')) AS hl7_valid_count,
+    COALESCE(ROUND(SAFE_DIVIDE(COUNTIF(discharge_disposition_code IS NOT NULL AND TRIM(UPPER(discharge_disposition_code)) NOT IN ('', 'NULL', 'NONE') AND TRIM(UPPER(discharge_disposition_code)) IN ('01', '02', '03', '06', '20')) * 100.0, COUNT(1)), 2), 0.0) AS hl7_score
   FROM
     `healthcare-dw-prod.clinical_silver.hl7_messages_parsed`
   WHERE
@@ -49,56 +49,64 @@ ccda_summary AS (
     facility_name,
     ehr_vendor,
     COUNT(1) AS ccda_record_count,
-    COUNTIF(
-      (medication_code_system_oid = '2.16.840.1.113883.6.88' OR UPPER(medication_code_system_name) LIKE '%RXNORM%')
-      AND NOT REGEXP_CONTAINS(TRIM(UPPER(medication_code)), r'(LOCAL|CUSTOM|INTERNAL|HOSP|EPIC_|CERNER_)')
-      AND REGEXP_CONTAINS(TRIM(medication_code), r'^[0-9]+$')
-    ) AS ccda_valid_count,
-    ROUND(SAFE_DIVIDE(
-      COUNTIF(
-        (medication_code_system_oid = '2.16.840.1.113883.6.88' OR UPPER(medication_code_system_name) LIKE '%RXNORM%')
-        AND NOT REGEXP_CONTAINS(TRIM(UPPER(medication_code)), r'(LOCAL|CUSTOM|INTERNAL|HOSP|EPIC_|CERNER_)')
-        AND REGEXP_CONTAINS(TRIM(medication_code), r'^[0-9]+$')
-      ) * 100.0,
-      COUNT(1)
-    ), 2) AS ccda_score
+    COUNTIF(medication_code IS NOT NULL AND TRIM(UPPER(medication_code)) NOT IN ('', 'NULL', 'NONE') AND NOT REGEXP_CONTAINS(TRIM(UPPER(medication_code)), r'(LOCAL|CUSTOM|INTERNAL|HOSP|EPIC_|CERNER_|MED_CATALOG)') AND (CASE WHEN medication_code_system_oid IS NOT NULL AND TRIM(medication_code_system_oid) != '' THEN TRIM(UPPER(medication_code_system_oid)) IN ('2.16.840.1.113883.6.88', 'RX-NORM', 'RXNORM', 'URN:OID:2.16.840.1.113883.6.88') WHEN medication_code_system_name IS NOT NULL AND TRIM(medication_code_system_name) != '' THEN (TRIM(UPPER(medication_code_system_name)) IN ('2.16.840.1.113883.6.88', 'RX-NORM', 'RXNORM', 'URN:OID:2.16.840.1.113883.6.88') OR UPPER(medication_code_system_name) LIKE '%RXNORM%') ELSE TRUE END) AND REGEXP_CONTAINS(TRIM(medication_code), r'^[1-9][0-9]{0,7}$')) AS ccda_valid_count,
+    COALESCE(ROUND(SAFE_DIVIDE(COUNTIF(medication_code IS NOT NULL AND TRIM(UPPER(medication_code)) NOT IN ('', 'NULL', 'NONE') AND NOT REGEXP_CONTAINS(TRIM(UPPER(medication_code)), r'(LOCAL|CUSTOM|INTERNAL|HOSP|EPIC_|CERNER_|MED_CATALOG)') AND (CASE WHEN medication_code_system_oid IS NOT NULL AND TRIM(medication_code_system_oid) != '' THEN TRIM(UPPER(medication_code_system_oid)) IN ('2.16.840.1.113883.6.88', 'RX-NORM', 'RXNORM', 'URN:OID:2.16.840.1.113883.6.88') WHEN medication_code_system_name IS NOT NULL AND TRIM(medication_code_system_name) != '' THEN (TRIM(UPPER(medication_code_system_name)) IN ('2.16.840.1.113883.6.88', 'RX-NORM', 'RXNORM', 'URN:OID:2.16.840.1.113883.6.88') OR UPPER(medication_code_system_name) LIKE '%RXNORM%') ELSE TRUE END) AND REGEXP_CONTAINS(TRIM(medication_code), r'^[1-9][0-9]{0,7}$')) * 100.0, COUNT(1)), 2), 0.0) AS ccda_score
   FROM
     `healthcare-dw-prod.clinical_silver.ccda_medications_parsed`
   WHERE
     FORMAT_DATE('%Y-%m', DATE(document_date)) = '2026-01'
   GROUP BY
     facility_id, facility_name, ehr_vendor
+),
+
+combined_scores AS (
+  SELECT
+    COALESCE(h.facility_id, c.facility_id) AS facility_id,
+    COALESCE(h.facility_name, c.facility_name) AS facility_name,
+    COALESCE(h.ehr_vendor, c.ehr_vendor) AS ehr_vendor,
+    COALESCE(h.hl7_record_count, 0) AS hl7_record_count,
+    COALESCE(h.hl7_score, 0.0) AS hl7_disposition_score,
+    COALESCE(c.ccda_record_count, 0) AS ccda_record_count,
+    COALESCE(c.ccda_score, 0.0) AS ccda_rxnorm_score,
+    COALESCE(
+      ROUND(
+        SAFE_DIVIDE(
+          (CASE WHEN COALESCE(h.hl7_record_count, 0) > 0 THEN h.hl7_score * 0.5 ELSE 0.0 END) +
+          (CASE WHEN COALESCE(c.ccda_record_count, 0) > 0 THEN c.ccda_score * 0.5 ELSE 0.0 END),
+          (CASE WHEN COALESCE(h.hl7_record_count, 0) > 0 THEN 0.5 ELSE 0.0 END) +
+          (CASE WHEN COALESCE(c.ccda_record_count, 0) > 0 THEN 0.5 ELSE 0.0 END)
+        ),
+        2
+      ),
+      0.0
+    ) AS combined_p4p_score
+  FROM
+    hl7_summary h
+  FULL OUTER JOIN
+    ccda_summary c
+  ON
+    h.facility_id = c.facility_id
 )
 
 SELECT
   '2026-01' AS transaction_month,
   'RUBRIC-ALPHA-2026-Q1' AS rubric_id,
   '1.0' AS rubric_version,
-  COALESCE(h.facility_id, c.facility_id) AS facility_id,
-  COALESCE(h.facility_name, c.facility_name) AS facility_name,
-  COALESCE(h.ehr_vendor, c.ehr_vendor) AS ehr_vendor,
-  COALESCE(h.hl7_record_count, 0) AS hl7_record_count,
-  COALESCE(h.hl7_score, 0.0) AS hl7_disposition_score,
-  COALESCE(c.ccda_record_count, 0) AS ccda_record_count,
-  COALESCE(c.ccda_score, 0.0) AS ccda_rxnorm_score,
-  ROUND(
-    SAFE_DIVIDE(
-      (COALESCE(h.hl7_score, 0.0) * 1.0) + (COALESCE(c.ccda_score, 0.0) * 1.0),
-      2.0
-    ),
-    2
-  ) AS combined_p4p_score,
+  facility_id,
+  facility_name,
+  ehr_vendor,
+  hl7_record_count,
+  hl7_disposition_score,
+  ccda_record_count,
+  ccda_rxnorm_score,
+  combined_p4p_score,
   85.0 AS target_pass_threshold,
   CASE
-    WHEN ROUND(SAFE_DIVIDE((COALESCE(h.hl7_score, 0.0) * 1.0) + (COALESCE(c.ccda_score, 0.0) * 1.0), 2.0), 2) >= 85.0 THEN 'PASS'
-    WHEN ROUND(SAFE_DIVIDE((COALESCE(h.hl7_score, 0.0) * 1.0) + (COALESCE(c.ccda_score, 0.0) * 1.0), 2.0), 2) >= 75.0 THEN 'WARNING'
+    WHEN combined_p4p_score >= 85.0 THEN 'PASS'
+    WHEN combined_p4p_score >= 75.0 THEN 'WARNING'
     ELSE 'FAIL'
   END AS p4p_compliance_status,
   CURRENT_TIMESTAMP() AS scored_at
 FROM
-  hl7_summary h
-FULL OUTER JOIN
-  ccda_summary c
-ON
-  h.facility_id = c.facility_id;
+  combined_scores;
 

@@ -1,6 +1,6 @@
 # Clinical Data Quality & P4P Reconciliation Scorecard
 **Health Plan:** Alpha Care Advantage Health Plan (`RUBRIC-ALPHA-2026-Q1` v1.0) | **USCDI Standard:** v2
-**Period:** 2026-01 | **Report ID:** `REC-PLAN-ALPHA-2026-01-1EB074` | **Status:** **WARNING**
+**Period:** 2026-01 | **Report ID:** `REC-PLAN-ALPHA-2026-01-D4113C` | **Status:** **WARNING**
 
 ## Executive Summary
 - **Overall P4P Quality Score:** `77.5%`
@@ -12,6 +12,8 @@
 ## Regulatory & Rubric Drift Alerts
 - **[HIGH] USCDI Compliance Gap: Rubric v2 vs Standard v3**: Plan rubric is pegged to USCDI v2, but federal standard requires USCDI v3 (2022).
   - *Action:* Prepare migration plan to update scoring criteria to match USCDI v3
+- **[MEDIUM] USCDI v3 SDOH Data Class Missing**: USCDI v3 mandates Social Determinants of Health (SDOH) capture, but rubric RUBRIC-ALPHA-2026-Q1 defines no SDOH/USCDI demographics rule.
+  - *Action:* Add a LOINC/SNOMED-CT SDOH validation rule to align with USCDI v3.
 
 ## Clinical Field Quality Breakdown
 | Field ID | Field Name | Domain | Evaluated | Valid | Invalid | Missing | Quality Score | Status |

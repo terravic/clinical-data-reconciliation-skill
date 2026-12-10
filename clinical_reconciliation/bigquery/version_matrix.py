@@ -63,7 +63,7 @@ class VersionMatrixManager:
             return
         data = [asdict(e) for e in self.entries]
         self.storage_path.parent.mkdir(parents=True, exist_ok=True)
-        if self.storage_path.suffix in (".yaml", ".yml"):
+        if self.storage_path.suffix.lower() in (".yaml", ".yml"):
             self.storage_path.write_text(yaml.safe_dump(data), encoding="utf-8")
         else:
             self.storage_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -71,9 +71,29 @@ class VersionMatrixManager:
     def load(self) -> None:
         if not self.storage_path or not self.storage_path.exists():
             return
-        content = self.storage_path.read_text(encoding="utf-8")
-        if self.storage_path.suffix in (".yaml", ".yml"):
-            raw = yaml.safe_load(content) or []
+        content = self.storage_path.read_text(encoding="utf-8-sig")
+        if self.storage_path.suffix.lower() in (".yaml", ".yml"):
+            raw = yaml.safe_load(content)
         else:
-            raw = json.loads(content) or []
-        self.entries = [VersionMatrixEntry(**item) for item in raw]
+            raw = json.loads(content)
+
+        if raw is None:
+            raw = []
+        if not isinstance(raw, list):
+            raise ValueError(
+                f"Expected a list of version matrix entries in {self.storage_path}, got {type(raw).__name__}"
+            )
+
+        entries: List[VersionMatrixEntry] = []
+        for idx, item in enumerate(raw, 1):
+            if not isinstance(item, dict):
+                raise ValueError(
+                    f"Expected mapping for version matrix entry #{idx} in {self.storage_path}, got {type(item).__name__}"
+                )
+            try:
+                entries.append(VersionMatrixEntry(**item))
+            except TypeError as exc:
+                raise ValueError(
+                    f"Invalid version matrix entry #{idx} in {self.storage_path}: {exc}"
+                ) from exc
+        self.entries = entries

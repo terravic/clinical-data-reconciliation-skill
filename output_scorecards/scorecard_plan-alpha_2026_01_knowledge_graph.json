@@ -1,7 +1,7 @@
 {
   "nodes": [
     {
-      "id": "std_uscdi_v2",
+      "id": "std_uscdi_v2_a1047eab",
       "label": "USCDI V2",
       "full_title": "ONC United States Core Data for Interoperability (USCDI V2)",
       "type": "standard",
@@ -38,7 +38,7 @@
       "description": "Uniform Billing (UB-04 FL 17) Patient Discharge Status and HL7 Table 0112 standard codes."
     },
     {
-      "id": "rubric_rubric_alpha_2026_q1",
+      "id": "rubric_rubric_alpha_2026_q1_deddb3f1",
       "label": "Alpha P4P",
       "full_title": "Alpha Care Advantage Health Plan (RUBRIC-ALPHA-2026-Q1 v1.0)",
       "type": "rubric",
@@ -53,7 +53,7 @@
       "status": "WARNING"
     },
     {
-      "id": "rule_f_hl7_disp",
+      "id": "rule_f_hl7_disp_6e8dcc8b",
       "label": "HL7 Disp (PV1-36)",
       "full_title": "HL7v2 Discharge Disposition Standard Code (F_HL7_DISP)",
       "type": "clinical_rule",
@@ -72,11 +72,11 @@
       "total_evaluated": 120,
       "remediation_notes": [
         "7 records (5.8%) missing discharge disposition in PV1-36.",
-        "Encountered unapproved or legacy code values: '[BLANK/MISSING]' (7x), '99' (4x), 'TRANSF EXT' (4x), 'EXPIRED_MORGUE' (2x), 'LEFT AMA' (2x). Allowed codes: ['01', '02', '03', '06', '20']"
+        "Encountered unapproved or legacy code values: '99' (4x), 'TRANSF EXT' (4x), 'EXPIRED_MORGUE' (2x), 'LEFT AMA' (2x), '43' (1x). Allowed codes: ['01', '02', '03', '06', '20']"
       ]
     },
     {
-      "id": "rule_f_ccda_rxn",
+      "id": "rule_f_ccda_rxn_c54da146",
       "label": "C-CDA RxNorm",
       "full_title": "C-CDA Medication RxNorm Terminology Compliance (F_CCDA_RXN)",
       "type": "clinical_rule",
@@ -94,12 +94,12 @@
       "missing_count": 11,
       "total_evaluated": 120,
       "remediation_notes": [
-        "Identified 22 non-RxNorm proprietary codes (e.g., [BLANK/MISSING], LOCAL_ALBUTEROL_INH (Albuterol MDI Hospital Supply), CERNER_RX_9918 (Atorvastatin 20mg Formulary Catalog 9918), HOSP-LOCAL-501 (Local Form - Metformin 500mg Tab (Internal)), EPIC_CUSTOM_LISIN (Lisinopril 10mg Orderable (Epic Custom))). Hospital EHR interface engine must map local formulary codes to standard RxCUIs.",
+        "Identified 22 non-RxNorm proprietary codes (e.g., LOCAL_ALBUTEROL_INH (Albuterol MDI Hospital Supply), CERNER_RX_9918 (Atorvastatin 20mg Formulary Catalog 9918), HOSP-LOCAL-501 (Local Form - Metformin 500mg Tab (Internal)), EPIC_CUSTOM_LISIN (Lisinopril 10mg Orderable (Epic Custom)), INTERNAL_NDC_UNMAPPED (Unmapped Compound Formulation)). Hospital EHR interface engine must map local formulary codes to standard RxCUIs.",
         "11 medication entries missing coding information."
       ]
     },
     {
-      "id": "ehr_epic_systems",
+      "id": "ehr_epic_systems_c9428ee4",
       "label": "Epic",
       "full_title": "EHR Vendor: Epic Systems",
       "type": "ehr_vendor",
@@ -110,7 +110,7 @@
       "vendor_name": "Epic Systems"
     },
     {
-      "id": "ehr_legacy_custom_in_house_ehr",
+      "id": "ehr_legacy_custom_in_house_ehr_c81bf1f3",
       "label": "Legacy EHR",
       "full_title": "EHR Vendor: Legacy Custom In-House EHR",
       "type": "ehr_vendor",
@@ -121,7 +121,7 @@
       "vendor_name": "Legacy Custom In-House EHR"
     },
     {
-      "id": "ehr_meditech_expanse",
+      "id": "ehr_meditech_expanse_0c8fbd23",
       "label": "MEDITECH",
       "full_title": "EHR Vendor: MEDITECH Expanse",
       "type": "ehr_vendor",
@@ -132,7 +132,7 @@
       "vendor_name": "MEDITECH Expanse"
     },
     {
-      "id": "ehr_oracle_cerner_millennium",
+      "id": "ehr_oracle_cerner_millennium_53e5f7cd",
       "label": "Cerner",
       "full_title": "EHR Vendor: Oracle Cerner Millennium",
       "type": "ehr_vendor",
@@ -143,7 +143,7 @@
       "vendor_name": "Oracle Cerner Millennium"
     },
     {
-      "id": "prov_hosp_001",
+      "id": "prov_hosp_001_79f17ddf",
       "label": "St. Jude",
       "full_title": "St. Jude Metropolitan Medical Center (ID: HOSP-001)",
       "type": "provider",
@@ -168,7 +168,7 @@
       ]
     },
     {
-      "id": "code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918",
+      "id": "code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918_a3d94326",
       "label": "CERNER_RX_9918",
       "full_title": "Flagged Invalid Code: C-CDA-Med: CERNER_RX_9918: Atorvastatin 20mg Formulary Catalog 9918 [LOCAL_PROPRIETARY_CODE (CERNER_RX_9918)]",
       "type": "violation",
@@ -181,7 +181,7 @@
       "ehr_vendor": "Epic Systems"
     },
     {
-      "id": "code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501",
+      "id": "code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501_041443cd",
       "label": "HOSP-LOCAL-501",
       "full_title": "Flagged Invalid Code: C-CDA-Med: HOSP-LOCAL-501: Local Form - Metformin 500mg Tab (Internal) [LOCAL_PROPRIETARY_CODE (HOSP-LOCAL-501)]",
       "type": "violation",
@@ -194,7 +194,7 @@
       "ehr_vendor": "Epic Systems"
     },
     {
-      "id": "prov_hosp_002",
+      "id": "prov_hosp_002_a5b00fe0",
       "label": "Valley Regional",
       "full_title": "Valley Regional Community Hospital (ID: HOSP-002)",
       "type": "provider",
@@ -223,7 +223,7 @@
       ]
     },
     {
-      "id": "code_hl7_disp_blank_missing_4x",
+      "id": "code_hl7_disp_blank_missing_4x_1b2d67cd",
       "label": "MISSING",
       "full_title": "Flagged Invalid Code: HL7-Disp: '[BLANK/MISSING]' (4x)",
       "type": "violation",
@@ -236,7 +236,7 @@
       "ehr_vendor": "Oracle Cerner Millennium"
     },
     {
-      "id": "code_hl7_disp_99_3x",
+      "id": "code_hl7_disp_99_3x_933878d8",
       "label": "Code 99",
       "full_title": "Flagged Invalid Code: HL7-Disp: '99' (3x)",
       "type": "violation",
@@ -249,7 +249,7 @@
       "ehr_vendor": "Oracle Cerner Millennium"
     },
     {
-      "id": "code_hl7_disp_88_1x",
+      "id": "code_hl7_disp_88_1x_436cc10d",
       "label": "Code 88",
       "full_title": "Flagged Invalid Code: HL7-Disp: '88' (1x)",
       "type": "violation",
@@ -262,7 +262,7 @@
       "ehr_vendor": "Oracle Cerner Millennium"
     },
     {
-      "id": "code_c_cda_med_internal_ndc_unmapped_unmapped_compound_formulation_local_proprietary_code_internal_ndc_unmapped",
+      "id": "code_c_cda_med_internal_ndc_unmapped_unmapped_compound_formulation_local_proprietary_code_internal_ndc_unmapped_15fb9814",
       "label": "INTERNAL_NDC_U",
       "full_title": "Flagged Invalid Code: C-CDA-Med: INTERNAL_NDC_UNMAPPED: Unmapped Compound Formulation [LOCAL_PROPRIETARY_CODE (INTERNAL_NDC_UNMAPPED)]",
       "type": "violation",
@@ -275,7 +275,7 @@
       "ehr_vendor": "Oracle Cerner Millennium"
     },
     {
-      "id": "prov_hosp_003",
+      "id": "prov_hosp_003_dc53e33b",
       "label": "Pinecrest",
       "full_title": "Pinecrest Memorial Healthcare System (ID: HOSP-003)",
       "type": "provider",
@@ -296,14 +296,13 @@
       ],
       "non_standard_codes": [
         "C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]",
-        "C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]",
         "C-CDA-Med: EPIC_CUSTOM_LISIN: Lisinopril 10mg Orderable (Epic Custom) [LOCAL_PROPRIETARY_CODE (EPIC_CUSTOM_LISIN)]",
         "C-CDA-Med: HOSP-LOCAL-501: Local Form - Metformin 500mg Tab (Internal) [LOCAL_PROPRIETARY_CODE (HOSP-LOCAL-501)]",
-        "C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]"
+        "C-CDA-Med: CERNER_RX_9918: Atorvastatin 20mg Formulary Catalog 9918 [LOCAL_PROPRIETARY_CODE (CERNER_RX_9918)]"
       ]
     },
     {
-      "id": "code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh",
+      "id": "code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh_fd0b39d4",
       "label": "LOCAL_ALBUTERO",
       "full_title": "Flagged Invalid Code: C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]",
       "type": "violation",
@@ -316,7 +315,7 @@
       "ehr_vendor": "MEDITECH Expanse"
     },
     {
-      "id": "code_c_cda_med_epic_custom_lisin_lisinopril_10mg_orderable_epic_custom_local_proprietary_code_epic_custom_lisin",
+      "id": "code_c_cda_med_epic_custom_lisin_lisinopril_10mg_orderable_epic_custom_local_proprietary_code_epic_custom_lisin_773fd1ca",
       "label": "EPIC_CUSTOM_LI",
       "full_title": "Flagged Invalid Code: C-CDA-Med: EPIC_CUSTOM_LISIN: Lisinopril 10mg Orderable (Epic Custom) [LOCAL_PROPRIETARY_CODE (EPIC_CUSTOM_LISIN)]",
       "type": "violation",
@@ -329,7 +328,7 @@
       "ehr_vendor": "MEDITECH Expanse"
     },
     {
-      "id": "prov_hosp_004",
+      "id": "prov_hosp_004_0199fe2d",
       "label": "Metro Urgent Care",
       "full_title": "Metro Urgent Care & Ambulatory Clinic (ID: HOSP-004)",
       "type": "provider",
@@ -356,13 +355,12 @@
         "HL7-Disp: 'LEFT AMA' (2x)",
         "C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]",
         "C-CDA-Med: HOSP-LOCAL-501: Local Form - Metformin 500mg Tab (Internal) [LOCAL_PROPRIETARY_CODE (HOSP-LOCAL-501)]",
-        "C-CDA-Med: LOCAL_ALBUTEROL_INH: Albuterol MDI Hospital Supply [LOCAL_PROPRIETARY_CODE (LOCAL_ALBUTEROL_INH)]",
         "C-CDA-Med: EPIC_CUSTOM_LISIN: Lisinopril 10mg Orderable (Epic Custom) [LOCAL_PROPRIETARY_CODE (EPIC_CUSTOM_LISIN)]",
         "C-CDA-Med: CERNER_RX_9918: Atorvastatin 20mg Formulary Catalog 9918 [LOCAL_PROPRIETARY_CODE (CERNER_RX_9918)]"
       ]
     },
     {
-      "id": "code_hl7_disp_transf_ext_4x",
+      "id": "code_hl7_disp_transf_ext_4x_9aa3c19c",
       "label": "TRANSF EXT",
       "full_title": "Flagged Invalid Code: HL7-Disp: 'TRANSF EXT' (4x)",
       "type": "violation",
@@ -375,7 +373,7 @@
       "ehr_vendor": "Legacy Custom In-House EHR"
     },
     {
-      "id": "code_hl7_disp_expired_morgue_2x",
+      "id": "code_hl7_disp_expired_morgue_2x_51529e1e",
       "label": "EXPIRED_MORGUE",
       "full_title": "Flagged Invalid Code: HL7-Disp: 'EXPIRED_MORGUE' (2x)",
       "type": "violation",
@@ -388,7 +386,7 @@
       "ehr_vendor": "Legacy Custom In-House EHR"
     },
     {
-      "id": "code_hl7_disp_blank_missing_3x",
+      "id": "code_hl7_disp_blank_missing_3x_642a0253",
       "label": "MISSING",
       "full_title": "Flagged Invalid Code: HL7-Disp: '[BLANK/MISSING]' (3x)",
       "type": "violation",
@@ -401,7 +399,7 @@
       "ehr_vendor": "Legacy Custom In-House EHR"
     },
     {
-      "id": "code_hl7_disp_left_ama_2x",
+      "id": "code_hl7_disp_left_ama_2x_d0d2297c",
       "label": "LEFT AMA",
       "full_title": "Flagged Invalid Code: HL7-Disp: 'LEFT AMA' (2x)",
       "type": "violation",
@@ -427,383 +425,398 @@
       "description": "Plan rubric is pegged to USCDI v2, but federal standard requires USCDI v3 (2022).",
       "recommended_action": "Prepare migration plan to update scoring criteria to match USCDI v3",
       "affected_field": "USCDI_VERSION"
+    },
+    {
+      "id": "drift_alert_2",
+      "label": "USCDI Drift",
+      "full_title": "[MEDIUM] USCDI v3 SDOH Data Class Missing",
+      "type": "drift",
+      "category": "Regulatory & Rubric Drift",
+      "color": "#EA580C",
+      "size": 28,
+      "shape": "ellipse",
+      "severity": "MEDIUM",
+      "drift_type": "NEW_MANDATORY_FIELD",
+      "description": "USCDI v3 mandates Social Determinants of Health (SDOH) capture, but rubric RUBRIC-ALPHA-2026-Q1 defines no SDOH/USCDI demographics rule.",
+      "recommended_action": "Add a LOINC/SNOMED-CT SDOH validation rule to align with USCDI v3.",
+      "affected_field": "USCDI_SDOH"
     }
   ],
   "edges": [
     {
-      "id": "e_std_uscdi_v2_voc_rxnorm_mandates_vocabulary",
-      "source": "std_uscdi_v2",
+      "id": "e_std_uscdi_v2_a1047eab_voc_rxnorm_mandates_vocabulary_7511e147",
+      "source": "std_uscdi_v2_a1047eab",
       "target": "voc_rxnorm",
       "relation": "MANDATES_VOCABULARY",
       "label": "mandates"
     },
     {
-      "id": "e_std_uscdi_v2_voc_ub04_hl7_0112_mandates_vocabulary",
-      "source": "std_uscdi_v2",
+      "id": "e_std_uscdi_v2_a1047eab_voc_ub04_hl7_0112_mandates_vocabulary_7511e147",
+      "source": "std_uscdi_v2_a1047eab",
       "target": "voc_ub04_hl7_0112",
       "relation": "MANDATES_VOCABULARY",
       "label": "mandates"
     },
     {
-      "id": "e_rubric_rubric_alpha_2026_q1_rule_f_hl7_disp_enforces_rule",
-      "source": "rubric_rubric_alpha_2026_q1",
-      "target": "rule_f_hl7_disp",
+      "id": "e_rubric_rubric_alpha_2026_q1_deddb3f1_rule_f_hl7_disp_6e8dcc8b_enforces_rule_52d4a012",
+      "source": "rubric_rubric_alpha_2026_q1_deddb3f1",
+      "target": "rule_f_hl7_disp_6e8dcc8b",
       "relation": "ENFORCES_RULE",
       "label": "enforces"
     },
     {
-      "id": "e_rule_f_hl7_disp_voc_ub04_hl7_0112_requires_terminology",
-      "source": "rule_f_hl7_disp",
+      "id": "e_rule_f_hl7_disp_6e8dcc8b_voc_ub04_hl7_0112_requires_terminology_c2c6d64d",
+      "source": "rule_f_hl7_disp_6e8dcc8b",
       "target": "voc_ub04_hl7_0112",
       "relation": "REQUIRES_TERMINOLOGY",
       "label": "requires"
     },
     {
-      "id": "e_rubric_rubric_alpha_2026_q1_rule_f_ccda_rxn_enforces_rule",
-      "source": "rubric_rubric_alpha_2026_q1",
-      "target": "rule_f_ccda_rxn",
+      "id": "e_rubric_rubric_alpha_2026_q1_deddb3f1_rule_f_ccda_rxn_c54da146_enforces_rule_52d4a012",
+      "source": "rubric_rubric_alpha_2026_q1_deddb3f1",
+      "target": "rule_f_ccda_rxn_c54da146",
       "relation": "ENFORCES_RULE",
       "label": "enforces"
     },
     {
-      "id": "e_rule_f_ccda_rxn_voc_rxnorm_requires_terminology",
-      "source": "rule_f_ccda_rxn",
+      "id": "e_rule_f_ccda_rxn_c54da146_voc_rxnorm_requires_terminology_c2c6d64d",
+      "source": "rule_f_ccda_rxn_c54da146",
       "target": "voc_rxnorm",
       "relation": "REQUIRES_TERMINOLOGY",
       "label": "requires"
     },
     {
-      "id": "e_prov_hosp_001_ehr_epic_systems_uses_ehr",
-      "source": "prov_hosp_001",
-      "target": "ehr_epic_systems",
+      "id": "e_prov_hosp_001_79f17ddf_ehr_epic_systems_c9428ee4_uses_ehr_732ed478",
+      "source": "prov_hosp_001_79f17ddf",
+      "target": "ehr_epic_systems_c9428ee4",
       "relation": "USES_EHR",
       "label": "uses"
     },
     {
-      "id": "e_prov_hosp_001_rule_f_hl7_disp_scored_on",
-      "source": "prov_hosp_001",
-      "target": "rule_f_hl7_disp",
+      "id": "e_prov_hosp_001_79f17ddf_rule_f_hl7_disp_6e8dcc8b_scored_on_b45b2941",
+      "source": "prov_hosp_001_79f17ddf",
+      "target": "rule_f_hl7_disp_6e8dcc8b",
       "relation": "SCORED_ON",
       "label": "96%"
     },
     {
-      "id": "e_prov_hosp_001_rule_f_ccda_rxn_scored_on",
-      "source": "prov_hosp_001",
-      "target": "rule_f_ccda_rxn",
+      "id": "e_prov_hosp_001_79f17ddf_rule_f_ccda_rxn_c54da146_scored_on_b45b2941",
+      "source": "prov_hosp_001_79f17ddf",
+      "target": "rule_f_ccda_rxn_c54da146",
       "relation": "SCORED_ON",
       "label": "86%"
     },
     {
-      "id": "e_code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918_rule_f_ccda_rxn_violates_rule",
-      "source": "code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918",
-      "target": "rule_f_ccda_rxn",
+      "id": "e_code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918_a3d94326_rule_f_ccda_rxn_c54da146_violates_rule_5620bb22",
+      "source": "code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918_a3d94326",
+      "target": "rule_f_ccda_rxn_c54da146",
       "relation": "VIOLATES_RULE",
       "label": "violates"
     },
     {
-      "id": "e_prov_hosp_001_code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918_emitted_code",
-      "source": "prov_hosp_001",
-      "target": "code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918",
+      "id": "e_prov_hosp_001_79f17ddf_code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918_a3d94326_emitted_code_b5d0b54b",
+      "source": "prov_hosp_001_79f17ddf",
+      "target": "code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918_a3d94326",
       "relation": "EMITTED_CODE",
       "label": "emitted"
     },
     {
-      "id": "e_code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501_rule_f_ccda_rxn_violates_rule",
-      "source": "code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501",
-      "target": "rule_f_ccda_rxn",
+      "id": "e_code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501_041443cd_rule_f_ccda_rxn_c54da146_violates_rule_5620bb22",
+      "source": "code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501_041443cd",
+      "target": "rule_f_ccda_rxn_c54da146",
       "relation": "VIOLATES_RULE",
       "label": "violates"
     },
     {
-      "id": "e_prov_hosp_001_code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501_emitted_code",
-      "source": "prov_hosp_001",
-      "target": "code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501",
+      "id": "e_prov_hosp_001_79f17ddf_code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501_041443cd_emitted_code_b5d0b54b",
+      "source": "prov_hosp_001_79f17ddf",
+      "target": "code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501_041443cd",
       "relation": "EMITTED_CODE",
       "label": "emitted"
     },
     {
-      "id": "e_prov_hosp_002_ehr_oracle_cerner_millennium_uses_ehr",
-      "source": "prov_hosp_002",
-      "target": "ehr_oracle_cerner_millennium",
+      "id": "e_prov_hosp_002_a5b00fe0_ehr_oracle_cerner_millennium_53e5f7cd_uses_ehr_732ed478",
+      "source": "prov_hosp_002_a5b00fe0",
+      "target": "ehr_oracle_cerner_millennium_53e5f7cd",
       "relation": "USES_EHR",
       "label": "uses"
     },
     {
-      "id": "e_prov_hosp_002_rule_f_hl7_disp_scored_on",
-      "source": "prov_hosp_002",
-      "target": "rule_f_hl7_disp",
+      "id": "e_prov_hosp_002_a5b00fe0_rule_f_hl7_disp_6e8dcc8b_scored_on_b45b2941",
+      "source": "prov_hosp_002_a5b00fe0",
+      "target": "rule_f_hl7_disp_6e8dcc8b",
       "relation": "SCORED_ON",
       "label": "73%"
     },
     {
-      "id": "e_prov_hosp_002_rule_f_ccda_rxn_scored_on",
-      "source": "prov_hosp_002",
-      "target": "rule_f_ccda_rxn",
+      "id": "e_prov_hosp_002_a5b00fe0_rule_f_ccda_rxn_c54da146_scored_on_b45b2941",
+      "source": "prov_hosp_002_a5b00fe0",
+      "target": "rule_f_ccda_rxn_c54da146",
       "relation": "SCORED_ON",
       "label": "93%"
     },
     {
-      "id": "e_code_hl7_disp_blank_missing_4x_rule_f_hl7_disp_violates_rule",
-      "source": "code_hl7_disp_blank_missing_4x",
-      "target": "rule_f_hl7_disp",
+      "id": "e_code_hl7_disp_blank_missing_4x_1b2d67cd_rule_f_hl7_disp_6e8dcc8b_violates_rule_5620bb22",
+      "source": "code_hl7_disp_blank_missing_4x_1b2d67cd",
+      "target": "rule_f_hl7_disp_6e8dcc8b",
       "relation": "VIOLATES_RULE",
       "label": "violates"
     },
     {
-      "id": "e_prov_hosp_002_code_hl7_disp_blank_missing_4x_emitted_code",
-      "source": "prov_hosp_002",
-      "target": "code_hl7_disp_blank_missing_4x",
+      "id": "e_prov_hosp_002_a5b00fe0_code_hl7_disp_blank_missing_4x_1b2d67cd_emitted_code_b5d0b54b",
+      "source": "prov_hosp_002_a5b00fe0",
+      "target": "code_hl7_disp_blank_missing_4x_1b2d67cd",
       "relation": "EMITTED_CODE",
       "label": "emitted"
     },
     {
-      "id": "e_code_hl7_disp_99_3x_rule_f_hl7_disp_violates_rule",
-      "source": "code_hl7_disp_99_3x",
-      "target": "rule_f_hl7_disp",
+      "id": "e_code_hl7_disp_99_3x_933878d8_rule_f_hl7_disp_6e8dcc8b_violates_rule_5620bb22",
+      "source": "code_hl7_disp_99_3x_933878d8",
+      "target": "rule_f_hl7_disp_6e8dcc8b",
       "relation": "VIOLATES_RULE",
       "label": "violates"
     },
     {
-      "id": "e_prov_hosp_002_code_hl7_disp_99_3x_emitted_code",
-      "source": "prov_hosp_002",
-      "target": "code_hl7_disp_99_3x",
+      "id": "e_prov_hosp_002_a5b00fe0_code_hl7_disp_99_3x_933878d8_emitted_code_b5d0b54b",
+      "source": "prov_hosp_002_a5b00fe0",
+      "target": "code_hl7_disp_99_3x_933878d8",
       "relation": "EMITTED_CODE",
       "label": "emitted"
     },
     {
-      "id": "e_code_hl7_disp_88_1x_rule_f_hl7_disp_violates_rule",
-      "source": "code_hl7_disp_88_1x",
-      "target": "rule_f_hl7_disp",
+      "id": "e_code_hl7_disp_88_1x_436cc10d_rule_f_hl7_disp_6e8dcc8b_violates_rule_5620bb22",
+      "source": "code_hl7_disp_88_1x_436cc10d",
+      "target": "rule_f_hl7_disp_6e8dcc8b",
       "relation": "VIOLATES_RULE",
       "label": "violates"
     },
     {
-      "id": "e_prov_hosp_002_code_hl7_disp_88_1x_emitted_code",
-      "source": "prov_hosp_002",
-      "target": "code_hl7_disp_88_1x",
+      "id": "e_prov_hosp_002_a5b00fe0_code_hl7_disp_88_1x_436cc10d_emitted_code_b5d0b54b",
+      "source": "prov_hosp_002_a5b00fe0",
+      "target": "code_hl7_disp_88_1x_436cc10d",
       "relation": "EMITTED_CODE",
       "label": "emitted"
     },
     {
-      "id": "e_code_c_cda_med_internal_ndc_unmapped_unmapped_compound_formulation_local_proprietary_code_internal_ndc_unmapped_rule_f_ccda_rxn_violates_rule",
-      "source": "code_c_cda_med_internal_ndc_unmapped_unmapped_compound_formulation_local_proprietary_code_internal_ndc_unmapped",
-      "target": "rule_f_ccda_rxn",
+      "id": "e_code_c_cda_med_internal_ndc_unmapped_unmapped_compound_formulation_local_proprietary_code_internal_ndc_unmapped_15fb9814_rule_f_ccda_rxn_c54da146_violates_rule_5620bb22",
+      "source": "code_c_cda_med_internal_ndc_unmapped_unmapped_compound_formulation_local_proprietary_code_internal_ndc_unmapped_15fb9814",
+      "target": "rule_f_ccda_rxn_c54da146",
       "relation": "VIOLATES_RULE",
       "label": "violates"
     },
     {
-      "id": "e_prov_hosp_002_code_c_cda_med_internal_ndc_unmapped_unmapped_compound_formulation_local_proprietary_code_internal_ndc_unmapped_emitted_code",
-      "source": "prov_hosp_002",
-      "target": "code_c_cda_med_internal_ndc_unmapped_unmapped_compound_formulation_local_proprietary_code_internal_ndc_unmapped",
+      "id": "e_prov_hosp_002_a5b00fe0_code_c_cda_med_internal_ndc_unmapped_unmapped_compound_formulation_local_proprietary_code_internal_ndc_unmapped_15fb9814_emitted_code_b5d0b54b",
+      "source": "prov_hosp_002_a5b00fe0",
+      "target": "code_c_cda_med_internal_ndc_unmapped_unmapped_compound_formulation_local_proprietary_code_internal_ndc_unmapped_15fb9814",
       "relation": "EMITTED_CODE",
       "label": "emitted"
     },
     {
-      "id": "e_prov_hosp_002_code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918_emitted_code",
-      "source": "prov_hosp_002",
-      "target": "code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918",
+      "id": "e_prov_hosp_002_a5b00fe0_code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918_a3d94326_emitted_code_b5d0b54b",
+      "source": "prov_hosp_002_a5b00fe0",
+      "target": "code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918_a3d94326",
       "relation": "EMITTED_CODE",
       "label": "emitted"
     },
     {
-      "id": "e_prov_hosp_003_ehr_meditech_expanse_uses_ehr",
-      "source": "prov_hosp_003",
-      "target": "ehr_meditech_expanse",
+      "id": "e_prov_hosp_003_dc53e33b_ehr_meditech_expanse_0c8fbd23_uses_ehr_732ed478",
+      "source": "prov_hosp_003_dc53e33b",
+      "target": "ehr_meditech_expanse_0c8fbd23",
       "relation": "USES_EHR",
       "label": "uses"
     },
     {
-      "id": "e_prov_hosp_003_rule_f_hl7_disp_scored_on",
-      "source": "prov_hosp_003",
-      "target": "rule_f_hl7_disp",
+      "id": "e_prov_hosp_003_dc53e33b_rule_f_hl7_disp_6e8dcc8b_scored_on_b45b2941",
+      "source": "prov_hosp_003_dc53e33b",
+      "target": "rule_f_hl7_disp_6e8dcc8b",
       "relation": "SCORED_ON",
       "label": "96%"
     },
     {
-      "id": "e_prov_hosp_003_rule_f_ccda_rxn_scored_on",
-      "source": "prov_hosp_003",
-      "target": "rule_f_ccda_rxn",
+      "id": "e_prov_hosp_003_dc53e33b_rule_f_ccda_rxn_c54da146_scored_on_b45b2941",
+      "source": "prov_hosp_003_dc53e33b",
+      "target": "rule_f_ccda_rxn_c54da146",
       "relation": "SCORED_ON",
       "label": "50%"
     },
     {
-      "id": "e_code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh_rule_f_ccda_rxn_violates_rule",
-      "source": "code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh",
-      "target": "rule_f_ccda_rxn",
+      "id": "e_code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh_fd0b39d4_rule_f_ccda_rxn_c54da146_violates_rule_5620bb22",
+      "source": "code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh_fd0b39d4",
+      "target": "rule_f_ccda_rxn_c54da146",
       "relation": "VIOLATES_RULE",
       "label": "violates"
     },
     {
-      "id": "e_prov_hosp_003_code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh_emitted_code",
-      "source": "prov_hosp_003",
-      "target": "code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh",
+      "id": "e_prov_hosp_003_dc53e33b_code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh_fd0b39d4_emitted_code_b5d0b54b",
+      "source": "prov_hosp_003_dc53e33b",
+      "target": "code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh_fd0b39d4",
       "relation": "EMITTED_CODE",
       "label": "emitted"
     },
     {
-      "id": "e_prov_hosp_003_code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh_emitted_code",
-      "source": "prov_hosp_003",
-      "target": "code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh",
-      "relation": "EMITTED_CODE",
-      "label": "emitted"
-    },
-    {
-      "id": "e_code_c_cda_med_epic_custom_lisin_lisinopril_10mg_orderable_epic_custom_local_proprietary_code_epic_custom_lisin_rule_f_ccda_rxn_violates_rule",
-      "source": "code_c_cda_med_epic_custom_lisin_lisinopril_10mg_orderable_epic_custom_local_proprietary_code_epic_custom_lisin",
-      "target": "rule_f_ccda_rxn",
+      "id": "e_code_c_cda_med_epic_custom_lisin_lisinopril_10mg_orderable_epic_custom_local_proprietary_code_epic_custom_lisin_773fd1ca_rule_f_ccda_rxn_c54da146_violates_rule_5620bb22",
+      "source": "code_c_cda_med_epic_custom_lisin_lisinopril_10mg_orderable_epic_custom_local_proprietary_code_epic_custom_lisin_773fd1ca",
+      "target": "rule_f_ccda_rxn_c54da146",
       "relation": "VIOLATES_RULE",
       "label": "violates"
     },
     {
-      "id": "e_prov_hosp_003_code_c_cda_med_epic_custom_lisin_lisinopril_10mg_orderable_epic_custom_local_proprietary_code_epic_custom_lisin_emitted_code",
-      "source": "prov_hosp_003",
-      "target": "code_c_cda_med_epic_custom_lisin_lisinopril_10mg_orderable_epic_custom_local_proprietary_code_epic_custom_lisin",
+      "id": "e_prov_hosp_003_dc53e33b_code_c_cda_med_epic_custom_lisin_lisinopril_10mg_orderable_epic_custom_local_proprietary_code_epic_custom_lisin_773fd1ca_emitted_code_b5d0b54b",
+      "source": "prov_hosp_003_dc53e33b",
+      "target": "code_c_cda_med_epic_custom_lisin_lisinopril_10mg_orderable_epic_custom_local_proprietary_code_epic_custom_lisin_773fd1ca",
       "relation": "EMITTED_CODE",
       "label": "emitted"
     },
     {
-      "id": "e_prov_hosp_003_code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501_emitted_code",
-      "source": "prov_hosp_003",
-      "target": "code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501",
+      "id": "e_prov_hosp_003_dc53e33b_code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501_041443cd_emitted_code_b5d0b54b",
+      "source": "prov_hosp_003_dc53e33b",
+      "target": "code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501_041443cd",
       "relation": "EMITTED_CODE",
       "label": "emitted"
     },
     {
-      "id": "e_prov_hosp_003_code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh_emitted_code",
-      "source": "prov_hosp_003",
-      "target": "code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh",
+      "id": "e_prov_hosp_003_dc53e33b_code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918_a3d94326_emitted_code_b5d0b54b",
+      "source": "prov_hosp_003_dc53e33b",
+      "target": "code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918_a3d94326",
       "relation": "EMITTED_CODE",
       "label": "emitted"
     },
     {
-      "id": "e_prov_hosp_004_ehr_legacy_custom_in_house_ehr_uses_ehr",
-      "source": "prov_hosp_004",
-      "target": "ehr_legacy_custom_in_house_ehr",
+      "id": "e_prov_hosp_004_0199fe2d_ehr_legacy_custom_in_house_ehr_c81bf1f3_uses_ehr_732ed478",
+      "source": "prov_hosp_004_0199fe2d",
+      "target": "ehr_legacy_custom_in_house_ehr_c81bf1f3",
       "relation": "USES_EHR",
       "label": "uses"
     },
     {
-      "id": "e_prov_hosp_004_rule_f_hl7_disp_scored_on",
-      "source": "prov_hosp_004",
-      "target": "rule_f_hl7_disp",
+      "id": "e_prov_hosp_004_0199fe2d_rule_f_hl7_disp_6e8dcc8b_scored_on_b45b2941",
+      "source": "prov_hosp_004_0199fe2d",
+      "target": "rule_f_hl7_disp_6e8dcc8b",
       "relation": "SCORED_ON",
       "label": "63%"
     },
     {
-      "id": "e_prov_hosp_004_rule_f_ccda_rxn_scored_on",
-      "source": "prov_hosp_004",
-      "target": "rule_f_ccda_rxn",
+      "id": "e_prov_hosp_004_0199fe2d_rule_f_ccda_rxn_c54da146_scored_on_b45b2941",
+      "source": "prov_hosp_004_0199fe2d",
+      "target": "rule_f_ccda_rxn_c54da146",
       "relation": "SCORED_ON",
       "label": "60%"
     },
     {
-      "id": "e_code_hl7_disp_transf_ext_4x_rule_f_hl7_disp_violates_rule",
-      "source": "code_hl7_disp_transf_ext_4x",
-      "target": "rule_f_hl7_disp",
+      "id": "e_code_hl7_disp_transf_ext_4x_9aa3c19c_rule_f_hl7_disp_6e8dcc8b_violates_rule_5620bb22",
+      "source": "code_hl7_disp_transf_ext_4x_9aa3c19c",
+      "target": "rule_f_hl7_disp_6e8dcc8b",
       "relation": "VIOLATES_RULE",
       "label": "violates"
     },
     {
-      "id": "e_prov_hosp_004_code_hl7_disp_transf_ext_4x_emitted_code",
-      "source": "prov_hosp_004",
-      "target": "code_hl7_disp_transf_ext_4x",
+      "id": "e_prov_hosp_004_0199fe2d_code_hl7_disp_transf_ext_4x_9aa3c19c_emitted_code_b5d0b54b",
+      "source": "prov_hosp_004_0199fe2d",
+      "target": "code_hl7_disp_transf_ext_4x_9aa3c19c",
       "relation": "EMITTED_CODE",
       "label": "emitted"
     },
     {
-      "id": "e_code_hl7_disp_expired_morgue_2x_rule_f_hl7_disp_violates_rule",
-      "source": "code_hl7_disp_expired_morgue_2x",
-      "target": "rule_f_hl7_disp",
+      "id": "e_code_hl7_disp_expired_morgue_2x_51529e1e_rule_f_hl7_disp_6e8dcc8b_violates_rule_5620bb22",
+      "source": "code_hl7_disp_expired_morgue_2x_51529e1e",
+      "target": "rule_f_hl7_disp_6e8dcc8b",
       "relation": "VIOLATES_RULE",
       "label": "violates"
     },
     {
-      "id": "e_prov_hosp_004_code_hl7_disp_expired_morgue_2x_emitted_code",
-      "source": "prov_hosp_004",
-      "target": "code_hl7_disp_expired_morgue_2x",
+      "id": "e_prov_hosp_004_0199fe2d_code_hl7_disp_expired_morgue_2x_51529e1e_emitted_code_b5d0b54b",
+      "source": "prov_hosp_004_0199fe2d",
+      "target": "code_hl7_disp_expired_morgue_2x_51529e1e",
       "relation": "EMITTED_CODE",
       "label": "emitted"
     },
     {
-      "id": "e_code_hl7_disp_blank_missing_3x_rule_f_hl7_disp_violates_rule",
-      "source": "code_hl7_disp_blank_missing_3x",
-      "target": "rule_f_hl7_disp",
+      "id": "e_code_hl7_disp_blank_missing_3x_642a0253_rule_f_hl7_disp_6e8dcc8b_violates_rule_5620bb22",
+      "source": "code_hl7_disp_blank_missing_3x_642a0253",
+      "target": "rule_f_hl7_disp_6e8dcc8b",
       "relation": "VIOLATES_RULE",
       "label": "violates"
     },
     {
-      "id": "e_prov_hosp_004_code_hl7_disp_blank_missing_3x_emitted_code",
-      "source": "prov_hosp_004",
-      "target": "code_hl7_disp_blank_missing_3x",
+      "id": "e_prov_hosp_004_0199fe2d_code_hl7_disp_blank_missing_3x_642a0253_emitted_code_b5d0b54b",
+      "source": "prov_hosp_004_0199fe2d",
+      "target": "code_hl7_disp_blank_missing_3x_642a0253",
       "relation": "EMITTED_CODE",
       "label": "emitted"
     },
     {
-      "id": "e_code_hl7_disp_left_ama_2x_rule_f_hl7_disp_violates_rule",
-      "source": "code_hl7_disp_left_ama_2x",
-      "target": "rule_f_hl7_disp",
+      "id": "e_code_hl7_disp_left_ama_2x_d0d2297c_rule_f_hl7_disp_6e8dcc8b_violates_rule_5620bb22",
+      "source": "code_hl7_disp_left_ama_2x_d0d2297c",
+      "target": "rule_f_hl7_disp_6e8dcc8b",
       "relation": "VIOLATES_RULE",
       "label": "violates"
     },
     {
-      "id": "e_prov_hosp_004_code_hl7_disp_left_ama_2x_emitted_code",
-      "source": "prov_hosp_004",
-      "target": "code_hl7_disp_left_ama_2x",
+      "id": "e_prov_hosp_004_0199fe2d_code_hl7_disp_left_ama_2x_d0d2297c_emitted_code_b5d0b54b",
+      "source": "prov_hosp_004_0199fe2d",
+      "target": "code_hl7_disp_left_ama_2x_d0d2297c",
       "relation": "EMITTED_CODE",
       "label": "emitted"
     },
     {
-      "id": "e_prov_hosp_004_code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh_emitted_code",
-      "source": "prov_hosp_004",
-      "target": "code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh",
+      "id": "e_prov_hosp_004_0199fe2d_code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh_fd0b39d4_emitted_code_b5d0b54b",
+      "source": "prov_hosp_004_0199fe2d",
+      "target": "code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh_fd0b39d4",
       "relation": "EMITTED_CODE",
       "label": "emitted"
     },
     {
-      "id": "e_prov_hosp_004_code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501_emitted_code",
-      "source": "prov_hosp_004",
-      "target": "code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501",
+      "id": "e_prov_hosp_004_0199fe2d_code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501_041443cd_emitted_code_b5d0b54b",
+      "source": "prov_hosp_004_0199fe2d",
+      "target": "code_c_cda_med_hosp_local_501_local_form_metformin_500mg_tab_internal_local_proprietary_code_hosp_local_501_041443cd",
       "relation": "EMITTED_CODE",
       "label": "emitted"
     },
     {
-      "id": "e_prov_hosp_004_code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh_emitted_code",
-      "source": "prov_hosp_004",
-      "target": "code_c_cda_med_local_albuterol_inh_albuterol_mdi_hospital_supply_local_proprietary_code_local_albuterol_inh",
+      "id": "e_prov_hosp_004_0199fe2d_code_c_cda_med_epic_custom_lisin_lisinopril_10mg_orderable_epic_custom_local_proprietary_code_epic_custom_lisin_773fd1ca_emitted_code_b5d0b54b",
+      "source": "prov_hosp_004_0199fe2d",
+      "target": "code_c_cda_med_epic_custom_lisin_lisinopril_10mg_orderable_epic_custom_local_proprietary_code_epic_custom_lisin_773fd1ca",
       "relation": "EMITTED_CODE",
       "label": "emitted"
     },
     {
-      "id": "e_prov_hosp_004_code_c_cda_med_epic_custom_lisin_lisinopril_10mg_orderable_epic_custom_local_proprietary_code_epic_custom_lisin_emitted_code",
-      "source": "prov_hosp_004",
-      "target": "code_c_cda_med_epic_custom_lisin_lisinopril_10mg_orderable_epic_custom_local_proprietary_code_epic_custom_lisin",
+      "id": "e_prov_hosp_004_0199fe2d_code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918_a3d94326_emitted_code_b5d0b54b",
+      "source": "prov_hosp_004_0199fe2d",
+      "target": "code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918_a3d94326",
       "relation": "EMITTED_CODE",
       "label": "emitted"
     },
     {
-      "id": "e_prov_hosp_004_code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918_emitted_code",
-      "source": "prov_hosp_004",
-      "target": "code_c_cda_med_cerner_rx_9918_atorvastatin_20mg_formulary_catalog_9918_local_proprietary_code_cerner_rx_9918",
-      "relation": "EMITTED_CODE",
-      "label": "emitted"
-    },
-    {
-      "id": "e_rubric_rubric_alpha_2026_q1_drift_alert_1_has_drift_alert",
-      "source": "rubric_rubric_alpha_2026_q1",
+      "id": "e_rubric_rubric_alpha_2026_q1_deddb3f1_drift_alert_1_has_drift_alert_5495e0a4",
+      "source": "rubric_rubric_alpha_2026_q1_deddb3f1",
       "target": "drift_alert_1",
       "relation": "HAS_DRIFT_ALERT",
       "label": "alert"
     },
     {
-      "id": "e_drift_alert_1_std_uscdi_v2_regulatory_drift",
+      "id": "e_drift_alert_1_std_uscdi_v2_a1047eab_regulatory_drift_6360e271",
       "source": "drift_alert_1",
-      "target": "std_uscdi_v2",
+      "target": "std_uscdi_v2_a1047eab",
+      "relation": "REGULATORY_DRIFT",
+      "label": "drift"
+    },
+    {
+      "id": "e_rubric_rubric_alpha_2026_q1_deddb3f1_drift_alert_2_has_drift_alert_5495e0a4",
+      "source": "rubric_rubric_alpha_2026_q1_deddb3f1",
+      "target": "drift_alert_2",
+      "relation": "HAS_DRIFT_ALERT",
+      "label": "alert"
+    },
+    {
+      "id": "e_drift_alert_2_std_uscdi_v2_a1047eab_regulatory_drift_6360e271",
+      "source": "drift_alert_2",
+      "target": "std_uscdi_v2_a1047eab",
       "relation": "REGULATORY_DRIFT",
       "label": "drift"
     }
   ],
   "summary_stats": {
-    "total_nodes": 27,
+    "total_nodes": 28,
     "total_edges": 53,
     "node_categories": {
       "Federal Standards": 1,
@@ -813,7 +826,7 @@
       "EHR Vendors": 4,
       "Provider Facilities": 4,
       "Flagged Codes / Violations": 12,
-      "Drift Alerts": 1
+      "Drift Alerts": 2
     },
     "overall_status": "WARNING",
     "overall_score": 77.5

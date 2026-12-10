@@ -82,6 +82,12 @@ class HealthPlanRubric:
                 return rule
         return None
 
+    def get_effective_weight(self, rule: FieldValidationRule) -> float:
+        """Returns explicit scoring_weights override if present, else rule.weight."""
+        if self.scoring_weights and rule.field_id in self.scoring_weights:
+            return float(self.scoring_weights[rule.field_id])
+        return float(rule.weight)
+
 
 @dataclass
 class USCDISpecification:

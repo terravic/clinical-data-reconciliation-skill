@@ -3,16 +3,22 @@ Unit tests for Module A: Rule Ingestion & In-Memory Parsing.
 Compatible with both standard python -m unittest and pytest.
 """
 
+import json
+import tempfile
 import unittest
 from pathlib import Path
-from clinical_reconciliation.rules.models import DomainType, ComplianceStatus
+
+from clinical_reconciliation.rules.models import DomainType
 from clinical_reconciliation.rules.parser import RuleIngestionEngine
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SYNTHETIC_DIR = REPO_ROOT / "synthetic_data"
 
 
 class TestRuleIngestion(unittest.TestCase):
 
     def test_load_yaml_rubric(self):
-        path = Path("synthetic_data/rulesets/health_plan_alpha_2026_p4p.yaml")
+        path = SYNTHETIC_DIR / "rulesets" / "health_plan_alpha_2026_p4p.yaml"
         rubric = RuleIngestionEngine.load_rubric_from_file(path)
 
         self.assertEqual(rubric.rubric_id, "RUBRIC-ALPHA-2026-Q1")
@@ -31,7 +37,7 @@ class TestRuleIngestion(unittest.TestCase):
         self.assertEqual(ccda_rule.minimum_valid_percent, 95.0)
 
     def test_load_uscdi_spec(self):
-        path = Path("synthetic_data/rulesets/uscdi_v3_spec.json")
+        path = SYNTHETIC_DIR / "rulesets" / "uscdi_v3_spec.json"
         spec = RuleIngestionEngine.load_uscdi_spec(path)
 
         self.assertEqual(spec.version, "v3")
@@ -40,7 +46,7 @@ class TestRuleIngestion(unittest.TestCase):
         self.assertIn("Medications", spec.mandatory_data_classes)
 
     def test_parse_legacy_vba_macro_rules(self):
-        path = Path("synthetic_data/rulesets/legacy_vba_ruleset_macro_export.json")
+        path = SYNTHETIC_DIR / "rulesets" / "legacy_vba_ruleset_macro_export.json"
         rubric = RuleIngestionEngine.parse_legacy_vba_rules(path)
 
         self.assertEqual(rubric.plan_id, "LEGACY-ALPHA")
@@ -49,6 +55,90 @@ class TestRuleIngestion(unittest.TestCase):
         self.assertIsNotNone(hl7_rule)
         self.assertIn("01", hl7_rule.allowed_codes)
         self.assertEqual(hl7_rule.minimum_valid_percent, 90.0)
+
+    def test_vba_formula_regex_ignores_non_match_literals(self):
+        payload = {
+            "macro_workbook_name": "Test.xlsm",
+            "plan_id": "VBA-TEST",
+            "legacy_rules": [
+                {
+                    "target_column": "PV1_36_DISPOSITION",
+                    "field_name": "HL7 Discharge Disposition",
+                    "vba_formula": '=IF(AND(A2="HL7", ISNUMBER(MATCH(M2, {"01","02","03"}, 0))), 1, 0)',
+                    "approved_code_list": [],
+                    "pass_threshold_percent": 90.0,
+                    "warning_valid_percent": 82.0,
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            vba_path = Path(tmp_dir) / "vba.json"
+            vba_path.write_text(json.dumps(payload), encoding="utf-8-sig")
+            rubric = RuleIngestionEngine.parse_legacy_vba_rules(vba_path)
+            self.assertEqual(rubric.field_rules[0].allowed_codes, ["01", "02", "03"])
+            self.assertNotIn("HL7", rubric.field_rules[0].allowed_codes)
+            self.assertEqual(rubric.field_rules[0].warning_valid_percent, 82.0)
+
+    def test_parser_fails_closed_on_invalid_domain_and_malformed_shapes(self):
+        with self.assertRaises(ValueError):
+            RuleIngestionEngine.parse_rubric_dict(None)
+        with self.assertRaises(ValueError):
+            RuleIngestionEngine.parse_rubric_dict(["not", "a", "dict"])
+        with self.assertRaises(ValueError):
+            RuleIngestionEngine.parse_rubric_dict(
+                {"field_rules": [{"field_id": "F1", "domain": "invalid_typo"}]}
+            )
+        with self.assertRaises(ValueError):
+            RuleIngestionEngine.parse_rubric_dict(
+                {"field_rules": [{"field_id": "F1", "domain": "hl7_discharge_disposition", "required": "maybe"}]}
+            )
+
+        # String "false" parses to False, null collections default safely
+        rubric = RuleIngestionEngine.parse_rubric_dict(
+            {
+                "rubric_id": "R-NULLS",
+                "scoring_weights": None,
+                "metadata": None,
+                "field_rules": [
+                    {
+                        "field_id": "F1",
+                        "domain": "hl7_discharge_disposition",
+                        "allowed_codes": None,
+                        "code_descriptions": None,
+                        "required": "false",
+                        "weight": 0.0,
+                    }
+                ],
+            }
+        )
+        self.assertFalse(rubric.field_rules[0].required)
+        self.assertEqual(rubric.field_rules[0].allowed_codes, [])
+        self.assertEqual(rubric.scoring_weights["F1"], 0.0)
+
+    def test_bom_and_uppercase_suffix_loading(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            yaml_path = tmp_path / "RUBRIC.YAML"
+            yaml_path.write_bytes(
+                b"\xef\xbb\xbf"
+                b"rubric_id: R-BOM\nplan_id: P-BOM\nfield_rules:\n"
+                b"  - field_id: F1\n    domain: hl7_discharge_disposition\n    allowed_codes: ['01']\n"
+            )
+            rubric = RuleIngestionEngine.load_rubric_from_file(yaml_path)
+            self.assertEqual(rubric.rubric_id, "R-BOM")
+
+            uscdi_path = tmp_path / "USCDI.JSON"
+            uscdi_path.write_bytes(
+                b"\xef\xbb\xbf"
+                + json.dumps({"version": "v3", "release_year": 2022, "sdoh_required": "false"}).encode("utf-8")
+            )
+            spec = RuleIngestionEngine.load_uscdi_spec(uscdi_path)
+            self.assertFalse(spec.sdoh_required)
+
+            bad_uscdi = tmp_path / "BAD.JSON"
+            bad_uscdi.write_text('["not-an-object"]', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                RuleIngestionEngine.load_uscdi_spec(bad_uscdi)
 
 
 if __name__ == "__main__":

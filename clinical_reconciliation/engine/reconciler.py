@@ -58,16 +58,17 @@ class ClinicalDataReconciler:
             )
             field_scores.append(ccda_score)
 
-        # 3. Compute overall P4P score
-        if field_scores:
+        # 3. Compute overall P4P score across domains that actually had records evaluated
+        evaluated_field_scores = [fs for fs in field_scores if fs.total_evaluated > 0]
+        if evaluated_field_scores:
             weighted_sum = 0.0
             total_weight = 0.0
-            for fs in field_scores:
+            for fs in evaluated_field_scores:
                 rule = self.rubric.get_rule_by_id(fs.field_id)
-                weight = rule.weight if rule else 1.0
+                weight = self.rubric.get_effective_weight(rule) if rule else 1.0
                 weighted_sum += fs.field_quality_percent * weight
                 total_weight += weight
-            overall_score = round(weighted_sum / (total_weight or 1.0), 2)
+            overall_score = round(weighted_sum / total_weight, 2) if total_weight > 0 else 0.0
         else:
             overall_score = 0.0
 
@@ -82,8 +83,8 @@ class ClinicalDataReconciler:
         all_provider_ids = set(hl7_provider_stats.keys()).union(set(ccda_provider_stats.keys()))
         provider_scores: List[ProviderScore] = []
 
-        hl7_weight = hl7_rule.weight if hl7_rule else 1.0
-        ccda_weight = ccda_rule.weight if ccda_rule else 1.0
+        hl7_weight = self.rubric.get_effective_weight(hl7_rule) if hl7_rule else 0.0
+        ccda_weight = self.rubric.get_effective_weight(ccda_rule) if ccda_rule else 0.0
         total_p_weight = hl7_weight + ccda_weight
 
         for pid in sorted(all_provider_ids):
@@ -102,13 +103,17 @@ class ClinicalDataReconciler:
             c_valid = c_stat.get("valid", 0)
             c_score = round((c_valid / c_total * 100.0), 2) if c_total > 0 else 0.0
 
-            # Combined score
+            # Combined score re-normalizes across present domains and guards zero total weight
             if h_total > 0 and c_total > 0:
-                p_combined = round(((h_score * hl7_weight) + (c_score * ccda_weight)) / total_p_weight, 2)
+                p_combined = (
+                    round(((h_score * hl7_weight) + (c_score * ccda_weight)) / total_p_weight, 2)
+                    if total_p_weight > 0
+                    else 0.0
+                )
             elif h_total > 0:
-                p_combined = h_score
+                p_combined = h_score if hl7_weight > 0 else 0.0
             elif c_total > 0:
-                p_combined = c_score
+                p_combined = c_score if ccda_weight > 0 else 0.0
             else:
                 p_combined = 0.0
 

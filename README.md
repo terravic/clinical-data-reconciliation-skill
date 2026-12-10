@@ -1,6 +1,6 @@
 # Clinical Data Reconciliation Skill
 
-An enterprise-grade, cloud-native Agent Skill designed to run seamlessly in **Gemini Enterprise App**, **Antigravity**, and any agent harness supporting `SKILL.md` or Canvas UI iframe extensions.
+An enterprise-grade, cloud-native Agent Skill designed to run seamlessly in any agent harness supporting `SKILL.md` or Canvas UI iframe extensions.
 
 This skill automates monthly clinical data quality reconciliation, Pay-for-Performance (P4P) score calculations, HL7v2 and C-CDA standard terminology audits, regulatory drift detection, BigQuery Gold tier view DDL generation, Looker semantic layer synchronization, and **interactive Canvas UI dashboards with Clinical Knowledge Graph visualizers**.
 
@@ -100,7 +100,7 @@ Key functional capabilities include:
 
 ## Interactive Canvas UI & Clinical Knowledge Graph Suite
 
-The skill includes native **Canvas UI support** designed for agent environments with visual iframe panels (such as **Gemini Enterprise App**, **Spark**, and **Antigravity**).
+The skill includes native **Canvas UI support** designed for agent environments with visual iframe panels.
 
 ```
  ┌───────────────────────────────────────────────────────────────────────────────────────┐
@@ -170,7 +170,7 @@ All sample datasets included in `synthetic_data/` are **completely synthetic and
 This skill is designed so that non-technical users (such as Clinical Data Stewards, Quality Directors, P4P Program Managers, and Healthcare Business Analysts) can perform complex clinical audits without writing SQL or Python code.
 
 ### How to Use the Skill in 3 Simple Steps:
-1. **Open your agent chat** (in Gemini Enterprise App, Antigravity, or your enterprise agent portal).
+1. **Open your agent chat** (in your Canvas-enabled agent harness or enterprise agent portal).
 2. **Attach or reference your clinical data** (or copy-paste records directly into the chat prompt).
 3. **Ask your question in plain English** (see ready-to-use sample prompts below).
 
@@ -313,7 +313,7 @@ A user wants the agent to produce the exact BigQuery SQL views and LookML files 
 
 ### 1. Requirements & Prerequisites
 - Python 3.9 or higher
-- Standard libraries + `pyyaml`, `pandas`, `pytest`
+- Standard libraries + `pyyaml`, `pytest`
 
 ### 2. Run the End-to-End Demonstration
 Execute the full multi-module demonstration using synthetic data:
@@ -392,6 +392,12 @@ python3 -m clinical_reconciliation.cli migrate-vba \
   --out-file ./synthetic_data/rulesets/migrated_rubric.yaml
 ```
 
+### 6. End-to-End Synthetic Demonstration (`demo`)
+Runs the complete multi-module reconciliation, drift analysis, BigQuery DDL, LookML, and Canvas dashboard workflow using bundled synthetic data:
+```bash
+python3 -m clinical_reconciliation.cli demo --out-dir ./output_scorecards
+```
+
 ---
 
 ## Repository Structure
@@ -408,7 +414,7 @@ clinical-data-reconciliation-skill/
 │   └── clinical_reconciliation_architecture.jpg # Modern Architecture and Canvas UI diagram
 ├── skills/
 │   └── clinical-data-reconciliation/
-│       └── SKILL.md                         # Discovery path for Antigravity / Agent harnesses
+│       └── SKILL.md                         # Discovery path for Agent harnesses
 ├── clinical_reconciliation/                 # Core Python package
 │   ├── __init__.py                          # Package export definitions
 │   ├── cli.py                               # CLI entrypoint & subcommands

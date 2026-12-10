@@ -4,8 +4,95 @@ Programmatically generates Google Cloud BigQuery Standard SQL queries for
 validating HL7v2 and C-CDA data quality, calculating P4P scores, and diagnosing unmapped codes.
 """
 
+import re
 from typing import List, Optional
+from ..engine.ccda_evaluator import PROPRIETARY_CODE_PATTERN, RXCUI_PATTERN, RXNORM_NAMES
 from ..rules.models import DomainType, HealthPlanRubric
+
+_BQ_PROJECT_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$")
+_BQ_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,1023}$")
+_PERIOD_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+
+
+def validate_bq_project(project_id: str) -> str:
+    if not isinstance(project_id, str) or not _BQ_PROJECT_RE.fullmatch(project_id):
+        raise ValueError(f"Invalid BigQuery project_id: {project_id!r}")
+    return project_id
+
+
+def validate_bq_identifier(name: str, label: str = "identifier") -> str:
+    if not isinstance(name, str) or not _BQ_IDENT_RE.fullmatch(name):
+        raise ValueError(f"Invalid BigQuery {label}: {name!r}")
+    return name
+
+
+def validate_transaction_month(transaction_month: str) -> str:
+    if not isinstance(transaction_month, str) or not _PERIOD_RE.fullmatch(transaction_month):
+        raise ValueError(f"Invalid transaction_month (expected YYYY-MM): {transaction_month!r}")
+    return transaction_month
+
+
+def escape_sql_string(value: str) -> str:
+    return (
+        str(value)
+        .replace("\\", "\\\\")
+        .replace("'", "\\'")
+        .replace("\r", "\\r")
+        .replace("\n", "\\n")
+    )
+
+
+def escape_double_quoted(value: str) -> str:
+    return (
+        str(value)
+        .replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\r", " ")
+        .replace("\n", " ")
+    )
+
+
+def sanitize_comment(value: str) -> str:
+    return str(value).replace("\r", " ").replace("\n", " ").replace("*/", "* /")
+
+
+def sanitize_bq_label(value: str) -> str:
+    return re.sub(r"[^a-z0-9_]+", "_", str(value).lower()).strip("_")[:63] or "unknown"
+
+
+def _hl7_valid_predicate(allowed_codes: List[str]) -> str:
+    normalized = [str(c).strip().upper() for c in allowed_codes if str(c).strip()]
+    if not normalized:
+        return "FALSE"
+    allowed_sql_list = ", ".join(f"'{escape_sql_string(c)}'" for c in normalized)
+    return (
+        "discharge_disposition_code IS NOT NULL "
+        "AND TRIM(UPPER(discharge_disposition_code)) NOT IN ('', 'NULL', 'NONE') "
+        f"AND TRIM(UPPER(discharge_disposition_code)) IN ({allowed_sql_list})"
+    )
+
+
+def _ccda_oid_system_predicate() -> str:
+    rxnorm_list = ", ".join(f"'{escape_sql_string(name)}'" for name in sorted(RXNORM_NAMES))
+    return (
+        "CASE "
+        "WHEN medication_code_system_oid IS NOT NULL AND TRIM(medication_code_system_oid) != '' THEN "
+        f"TRIM(UPPER(medication_code_system_oid)) IN ({rxnorm_list}) "
+        "WHEN medication_code_system_name IS NOT NULL AND TRIM(medication_code_system_name) != '' THEN "
+        f"(TRIM(UPPER(medication_code_system_name)) IN ({rxnorm_list}) "
+        "OR UPPER(medication_code_system_name) LIKE '%RXNORM%') "
+        "ELSE TRUE END"
+    )
+
+
+def _ccda_valid_rxnorm_predicate() -> str:
+    return (
+        "medication_code IS NOT NULL "
+        "AND TRIM(UPPER(medication_code)) NOT IN ('', 'NULL', 'NONE') "
+        f"AND NOT REGEXP_CONTAINS(TRIM(UPPER(medication_code)), r'{PROPRIETARY_CODE_PATTERN}') "
+        f"AND ({_ccda_oid_system_predicate()}) "
+        f"AND REGEXP_CONTAINS(TRIM(medication_code), r'{RXCUI_PATTERN}')"
+    )
 
 
 class BigQuerySQLGenerator:
@@ -18,10 +105,10 @@ class BigQuerySQLGenerator:
         dataset_silver: str = "clinical_silver",
         dataset_gold: str = "clinical_gold",
     ):
-        self.project_id = project_id
-        self.dataset_bronze = dataset_bronze
-        self.dataset_silver = dataset_silver
-        self.dataset_gold = dataset_gold
+        self.project_id = validate_bq_project(project_id)
+        self.dataset_bronze = validate_bq_identifier(dataset_bronze, "dataset_bronze")
+        self.dataset_silver = validate_bq_identifier(dataset_silver, "dataset_silver")
+        self.dataset_gold = validate_bq_identifier(dataset_gold, "dataset_gold")
 
     def generate_hl7_validation_sql(
         self,
@@ -30,16 +117,24 @@ class BigQuerySQLGenerator:
         transaction_month: str = "2026-01",
     ) -> str:
         """Generates BigQuery SQL to evaluate HL7v2 PV1-36 discharge disposition compliance."""
+        table_name = validate_bq_identifier(table_name, "table_name")
+        transaction_month = validate_transaction_month(transaction_month)
+
         hl7_rule = rubric.get_rule_by_domain(DomainType.HL7_DISCHARGE_DISPOSITION)
-        allowed_codes = hl7_rule.allowed_codes if hl7_rule else ["01", "02", "03", "06", "20"]
-        allowed_sql_list = ", ".join(f"'{c}'" for c in allowed_codes)
-        min_pct = hl7_rule.minimum_valid_percent if hl7_rule else 90.0
+        allowed_codes = hl7_rule.allowed_codes if hl7_rule is not None else ["01", "02", "03", "06", "20"]
+        valid_pred = _hl7_valid_predicate(allowed_codes)
+        min_pct = float(hl7_rule.minimum_valid_percent) if hl7_rule is not None else 90.0
+        warn_pct = float(hl7_rule.warning_valid_percent) if hl7_rule is not None else 80.0
+
+        plan_comment = sanitize_comment(rubric.plan_name)
+        rubric_id_comment = sanitize_comment(rubric.rubric_id)
+        version_comment = sanitize_comment(rubric.version)
 
         return f"""-- ============================================================================
 -- HL7v2 PV1-36 Discharge Disposition Quality Evaluation Query
--- Rubric: {rubric.plan_name} ({rubric.rubric_id}) v{rubric.version}
+-- Rubric: {plan_comment} ({rubric_id_comment}) v{version_comment}
 -- Generated for Transaction Month: {transaction_month}
--- Target Threshold: {min_pct}% valid
+-- Target Threshold: {min_pct}% valid (Warning: {warn_pct}%)
 -- ============================================================================
 
 WITH hl7_evaluated AS (
@@ -52,37 +147,51 @@ WITH hl7_evaluated AS (
     discharge_date,
     TRIM(UPPER(COALESCE(discharge_disposition_code, ''))) AS raw_disp_code,
     CASE
-      WHEN discharge_disposition_code IS NULL OR TRIM(discharge_disposition_code) = '' THEN 'MISSING'
-      WHEN TRIM(UPPER(discharge_disposition_code)) IN ({allowed_sql_list}) THEN 'VALID'
+      WHEN discharge_disposition_code IS NULL OR TRIM(UPPER(discharge_disposition_code)) IN ('', 'NULL', 'NONE') THEN 'MISSING'
+      WHEN {valid_pred} THEN 'VALID'
       ELSE 'INVALID_CODE'
     END AS validation_status
   FROM
     `{self.project_id}.{self.dataset_silver}.{table_name}`
   WHERE
     FORMAT_DATE('%Y-%m', DATE(discharge_date)) = '{transaction_month}'
+),
+
+hl7_scored AS (
+  SELECT
+    facility_id,
+    facility_name,
+    ehr_vendor,
+    COUNT(1) AS total_hl7_records,
+    COUNTIF(validation_status = 'VALID') AS valid_disposition_count,
+    COUNTIF(validation_status = 'INVALID_CODE') AS invalid_disposition_count,
+    COUNTIF(validation_status = 'MISSING') AS missing_disposition_count,
+    COALESCE(ROUND(SAFE_DIVIDE(COUNTIF(validation_status = 'VALID') * 100.0, COUNT(1)), 2), 0.0) AS hl7_quality_percent
+  FROM
+    hl7_evaluated
+  GROUP BY
+    facility_id,
+    facility_name,
+    ehr_vendor
 )
 
 SELECT
   facility_id,
   facility_name,
   ehr_vendor,
-  COUNT(1) AS total_hl7_records,
-  COUNTIF(validation_status = 'VALID') AS valid_disposition_count,
-  COUNTIF(validation_status = 'INVALID_CODE') AS invalid_disposition_count,
-  COUNTIF(validation_status = 'MISSING') AS missing_disposition_count,
-  ROUND(SAFE_DIVIDE(COUNTIF(validation_status = 'VALID') * 100.0, COUNT(1)), 2) AS hl7_quality_percent,
+  total_hl7_records,
+  valid_disposition_count,
+  invalid_disposition_count,
+  missing_disposition_count,
+  hl7_quality_percent,
   {min_pct} AS target_threshold_percent,
   CASE
-    WHEN SAFE_DIVIDE(COUNTIF(validation_status = 'VALID') * 100.0, COUNT(1)) >= {min_pct} THEN 'PASS'
-    WHEN SAFE_DIVIDE(COUNTIF(validation_status = 'VALID') * 100.0, COUNT(1)) >= {min_pct - 10.0} THEN 'WARNING'
+    WHEN hl7_quality_percent >= {min_pct} THEN 'PASS'
+    WHEN hl7_quality_percent >= {warn_pct} THEN 'WARNING'
     ELSE 'FAIL'
   END AS compliance_status
 FROM
-  hl7_evaluated
-GROUP BY
-  facility_id,
-  facility_name,
-  ehr_vendor
+  hl7_scored
 ORDER BY
   hl7_quality_percent ASC;
 """
@@ -94,14 +203,23 @@ ORDER BY
         transaction_month: str = "2026-01",
     ) -> str:
         """Generates BigQuery SQL to audit C-CDA RxNorm medication mapping."""
+        table_name = validate_bq_identifier(table_name, "table_name")
+        transaction_month = validate_transaction_month(transaction_month)
+
         ccda_rule = rubric.get_rule_by_domain(DomainType.CCDA_MEDICATION_RXNORM)
-        min_pct = ccda_rule.minimum_valid_percent if ccda_rule else 95.0
+        min_pct = float(ccda_rule.minimum_valid_percent) if ccda_rule is not None else 95.0
+        warn_pct = float(ccda_rule.warning_valid_percent) if ccda_rule is not None else 85.0
+
+        plan_comment = sanitize_comment(rubric.plan_name)
+        rubric_id_comment = sanitize_comment(rubric.rubric_id)
+        version_comment = sanitize_comment(rubric.version)
+        valid_rxnorm_pred = _ccda_valid_rxnorm_predicate()
 
         return f"""-- ============================================================================
 -- C-CDA Medication Activity Standard Terminology (RxNorm) Audit Query
--- Rubric: {rubric.plan_name} ({rubric.rubric_id}) v{rubric.version}
+-- Rubric: {plan_comment} ({rubric_id_comment}) v{version_comment}
 -- Generated for Transaction Month: {transaction_month}
--- Target Threshold: {min_pct}% RxNorm compliant
+-- Target Threshold: {min_pct}% RxNorm compliant (Warning: {warn_pct}%)
 -- ============================================================================
 
 WITH ccda_evaluated AS (
@@ -116,42 +234,54 @@ WITH ccda_evaluated AS (
     medication_code_system_name,
     medication_display_name,
     CASE
-      WHEN medication_code IS NULL OR TRIM(medication_code) = '' THEN 'MISSING'
-      WHEN REGEXP_CONTAINS(TRIM(UPPER(medication_code)), r'(LOCAL|CUSTOM|INTERNAL|HOSP|EPIC_|CERNER_)') THEN 'LOCAL_PROPRIETARY'
-      WHEN (medication_code_system_oid = '2.16.840.1.113883.6.88' 
-            OR UPPER(medication_code_system_name) LIKE '%RXNORM%')
-           AND REGEXP_CONTAINS(TRIM(medication_code), r'^[0-9]+$') THEN 'VALID_RXNORM'
-      WHEN REGEXP_CONTAINS(TRIM(medication_code), r'^[0-9]{3,8}$') THEN 'VALID_RXNORM'
+      WHEN medication_code IS NULL OR TRIM(UPPER(medication_code)) IN ('', 'NULL', 'NONE') THEN 'MISSING'
+      WHEN REGEXP_CONTAINS(TRIM(UPPER(medication_code)), r'{PROPRIETARY_CODE_PATTERN}') THEN 'LOCAL_PROPRIETARY'
+      WHEN {valid_rxnorm_pred} THEN 'VALID_RXNORM'
       ELSE 'NON_RXNORM'
     END AS coding_status
   FROM
     `{self.project_id}.{self.dataset_silver}.{table_name}`
   WHERE
     FORMAT_DATE('%Y-%m', DATE(document_date)) = '{transaction_month}'
+),
+
+ccda_scored AS (
+  SELECT
+    facility_id,
+    facility_name,
+    ehr_vendor,
+    COUNT(1) AS total_medication_entries,
+    COUNTIF(coding_status = 'VALID_RXNORM') AS valid_rxnorm_count,
+    COUNTIF(coding_status = 'LOCAL_PROPRIETARY') AS local_proprietary_count,
+    COUNTIF(coding_status = 'NON_RXNORM') AS non_rxnorm_other_count,
+    COUNTIF(coding_status = 'MISSING') AS missing_code_count,
+    COALESCE(ROUND(SAFE_DIVIDE(COUNTIF(coding_status = 'VALID_RXNORM') * 100.0, COUNT(1)), 2), 0.0) AS rxnorm_standardization_percent
+  FROM
+    ccda_evaluated
+  GROUP BY
+    facility_id,
+    facility_name,
+    ehr_vendor
 )
 
 SELECT
   facility_id,
   facility_name,
   ehr_vendor,
-  COUNT(1) AS total_medication_entries,
-  COUNTIF(coding_status = 'VALID_RXNORM') AS valid_rxnorm_count,
-  COUNTIF(coding_status = 'LOCAL_PROPRIETARY') AS local_proprietary_count,
-  COUNTIF(coding_status = 'NON_RXNORM') AS non_rxnorm_other_count,
-  COUNTIF(coding_status = 'MISSING') AS missing_code_count,
-  ROUND(SAFE_DIVIDE(COUNTIF(coding_status = 'VALID_RXNORM') * 100.0, COUNT(1)), 2) AS rxnorm_standardization_percent,
+  total_medication_entries,
+  valid_rxnorm_count,
+  local_proprietary_count,
+  non_rxnorm_other_count,
+  missing_code_count,
+  rxnorm_standardization_percent,
   {min_pct} AS target_threshold_percent,
   CASE
-    WHEN SAFE_DIVIDE(COUNTIF(coding_status = 'VALID_RXNORM') * 100.0, COUNT(1)) >= {min_pct} THEN 'PASS'
-    WHEN SAFE_DIVIDE(COUNTIF(coding_status = 'VALID_RXNORM') * 100.0, COUNT(1)) >= {min_pct - 10.0} THEN 'WARNING'
+    WHEN rxnorm_standardization_percent >= {min_pct} THEN 'PASS'
+    WHEN rxnorm_standardization_percent >= {warn_pct} THEN 'WARNING'
     ELSE 'FAIL'
   END AS compliance_status
 FROM
-  ccda_evaluated
-GROUP BY
-  facility_id,
-  facility_name,
-  ehr_vendor
+  ccda_scored
 ORDER BY
   rxnorm_standardization_percent ASC;
 """
@@ -164,20 +294,31 @@ ORDER BY
         transaction_month: str = "2026-01",
     ) -> str:
         """Generates Gold Tier multi-domain P4P scored summary view query."""
+        hl7_table = validate_bq_identifier(hl7_table, "hl7_table")
+        ccda_table = validate_bq_identifier(ccda_table, "ccda_table")
+        transaction_month = validate_transaction_month(transaction_month)
+
         hl7_rule = rubric.get_rule_by_domain(DomainType.HL7_DISCHARGE_DISPOSITION)
         ccda_rule = rubric.get_rule_by_domain(DomainType.CCDA_MEDICATION_RXNORM)
 
-        hl7_allowed = hl7_rule.allowed_codes if hl7_rule else ["01", "02", "03", "06", "20"]
-        hl7_allowed_sql = ", ".join(f"'{c}'" for c in hl7_allowed)
+        hl7_allowed = hl7_rule.allowed_codes if hl7_rule is not None else ["01", "02", "03", "06", "20"]
+        hl7_valid_pred = _hl7_valid_predicate(hl7_allowed)
+        ccda_valid_pred = _ccda_valid_rxnorm_predicate()
 
-        w_hl7 = hl7_rule.weight if hl7_rule else 1.0
-        w_ccda = ccda_rule.weight if ccda_rule else 1.0
-        w_total = w_hl7 + w_ccda
-        pass_thresh = rubric.overall_pass_threshold
+        w_hl7 = rubric.get_effective_weight(hl7_rule) if hl7_rule is not None else 0.0
+        w_ccda = rubric.get_effective_weight(ccda_rule) if ccda_rule is not None else 0.0
+        pass_thresh = float(rubric.overall_pass_threshold)
+        warn_thresh = round(pass_thresh - 10.0, 4)
+
+        plan_comment = sanitize_comment(rubric.plan_name)
+        rubric_id_comment = sanitize_comment(rubric.rubric_id)
+        version_comment = sanitize_comment(rubric.version)
+        escaped_rubric_id = escape_sql_string(rubric.rubric_id)
+        escaped_version = escape_sql_string(rubric.version)
 
         return f"""-- ============================================================================
 -- Gold Tier Multi-Domain P4P Scoring & Compliance Summary
--- Rubric: {rubric.plan_name} ({rubric.rubric_id}) v{rubric.version}
+-- Rubric: {plan_comment} ({rubric_id_comment}) v{version_comment}
 -- Transaction Period: {transaction_month}
 -- Pass Threshold: {pass_thresh}%
 -- ============================================================================
@@ -188,8 +329,8 @@ WITH hl7_summary AS (
     facility_name,
     ehr_vendor,
     COUNT(1) AS hl7_record_count,
-    COUNTIF(TRIM(UPPER(discharge_disposition_code)) IN ({hl7_allowed_sql})) AS hl7_valid_count,
-    ROUND(SAFE_DIVIDE(COUNTIF(TRIM(UPPER(discharge_disposition_code)) IN ({hl7_allowed_sql})) * 100.0, COUNT(1)), 2) AS hl7_score
+    COUNTIF({hl7_valid_pred}) AS hl7_valid_count,
+    COALESCE(ROUND(SAFE_DIVIDE(COUNTIF({hl7_valid_pred}) * 100.0, COUNT(1)), 2), 0.0) AS hl7_score
   FROM
     `{self.project_id}.{self.dataset_silver}.{hl7_table}`
   WHERE
@@ -204,56 +345,64 @@ ccda_summary AS (
     facility_name,
     ehr_vendor,
     COUNT(1) AS ccda_record_count,
-    COUNTIF(
-      (medication_code_system_oid = '2.16.840.1.113883.6.88' OR UPPER(medication_code_system_name) LIKE '%RXNORM%')
-      AND NOT REGEXP_CONTAINS(TRIM(UPPER(medication_code)), r'(LOCAL|CUSTOM|INTERNAL|HOSP|EPIC_|CERNER_)')
-      AND REGEXP_CONTAINS(TRIM(medication_code), r'^[0-9]+$')
-    ) AS ccda_valid_count,
-    ROUND(SAFE_DIVIDE(
-      COUNTIF(
-        (medication_code_system_oid = '2.16.840.1.113883.6.88' OR UPPER(medication_code_system_name) LIKE '%RXNORM%')
-        AND NOT REGEXP_CONTAINS(TRIM(UPPER(medication_code)), r'(LOCAL|CUSTOM|INTERNAL|HOSP|EPIC_|CERNER_)')
-        AND REGEXP_CONTAINS(TRIM(medication_code), r'^[0-9]+$')
-      ) * 100.0,
-      COUNT(1)
-    ), 2) AS ccda_score
+    COUNTIF({ccda_valid_pred}) AS ccda_valid_count,
+    COALESCE(ROUND(SAFE_DIVIDE(COUNTIF({ccda_valid_pred}) * 100.0, COUNT(1)), 2), 0.0) AS ccda_score
   FROM
     `{self.project_id}.{self.dataset_silver}.{ccda_table}`
   WHERE
     FORMAT_DATE('%Y-%m', DATE(document_date)) = '{transaction_month}'
   GROUP BY
     facility_id, facility_name, ehr_vendor
+),
+
+combined_scores AS (
+  SELECT
+    COALESCE(h.facility_id, c.facility_id) AS facility_id,
+    COALESCE(h.facility_name, c.facility_name) AS facility_name,
+    COALESCE(h.ehr_vendor, c.ehr_vendor) AS ehr_vendor,
+    COALESCE(h.hl7_record_count, 0) AS hl7_record_count,
+    COALESCE(h.hl7_score, 0.0) AS hl7_disposition_score,
+    COALESCE(c.ccda_record_count, 0) AS ccda_record_count,
+    COALESCE(c.ccda_score, 0.0) AS ccda_rxnorm_score,
+    COALESCE(
+      ROUND(
+        SAFE_DIVIDE(
+          (CASE WHEN COALESCE(h.hl7_record_count, 0) > 0 THEN h.hl7_score * {w_hl7} ELSE 0.0 END) +
+          (CASE WHEN COALESCE(c.ccda_record_count, 0) > 0 THEN c.ccda_score * {w_ccda} ELSE 0.0 END),
+          (CASE WHEN COALESCE(h.hl7_record_count, 0) > 0 THEN {w_hl7} ELSE 0.0 END) +
+          (CASE WHEN COALESCE(c.ccda_record_count, 0) > 0 THEN {w_ccda} ELSE 0.0 END)
+        ),
+        2
+      ),
+      0.0
+    ) AS combined_p4p_score
+  FROM
+    hl7_summary h
+  FULL OUTER JOIN
+    ccda_summary c
+  ON
+    h.facility_id = c.facility_id
 )
 
 SELECT
   '{transaction_month}' AS transaction_month,
-  '{rubric.rubric_id}' AS rubric_id,
-  '{rubric.version}' AS rubric_version,
-  COALESCE(h.facility_id, c.facility_id) AS facility_id,
-  COALESCE(h.facility_name, c.facility_name) AS facility_name,
-  COALESCE(h.ehr_vendor, c.ehr_vendor) AS ehr_vendor,
-  COALESCE(h.hl7_record_count, 0) AS hl7_record_count,
-  COALESCE(h.hl7_score, 0.0) AS hl7_disposition_score,
-  COALESCE(c.ccda_record_count, 0) AS ccda_record_count,
-  COALESCE(c.ccda_score, 0.0) AS ccda_rxnorm_score,
-  ROUND(
-    SAFE_DIVIDE(
-      (COALESCE(h.hl7_score, 0.0) * {w_hl7}) + (COALESCE(c.ccda_score, 0.0) * {w_ccda}),
-      {w_total}
-    ),
-    2
-  ) AS combined_p4p_score,
+  '{escaped_rubric_id}' AS rubric_id,
+  '{escaped_version}' AS rubric_version,
+  facility_id,
+  facility_name,
+  ehr_vendor,
+  hl7_record_count,
+  hl7_disposition_score,
+  ccda_record_count,
+  ccda_rxnorm_score,
+  combined_p4p_score,
   {pass_thresh} AS target_pass_threshold,
   CASE
-    WHEN ROUND(SAFE_DIVIDE((COALESCE(h.hl7_score, 0.0) * {w_hl7}) + (COALESCE(c.ccda_score, 0.0) * {w_ccda}), {w_total}), 2) >= {pass_thresh} THEN 'PASS'
-    WHEN ROUND(SAFE_DIVIDE((COALESCE(h.hl7_score, 0.0) * {w_hl7}) + (COALESCE(c.ccda_score, 0.0) * {w_ccda}), {w_total}), 2) >= {pass_thresh - 10.0} THEN 'WARNING'
+    WHEN combined_p4p_score >= {pass_thresh} THEN 'PASS'
+    WHEN combined_p4p_score >= {warn_thresh} THEN 'WARNING'
     ELSE 'FAIL'
   END AS p4p_compliance_status,
   CURRENT_TIMESTAMP() AS scored_at
 FROM
-  hl7_summary h
-FULL OUTER JOIN
-  ccda_summary c
-ON
-  h.facility_id = c.facility_id;
+  combined_scores;
 """

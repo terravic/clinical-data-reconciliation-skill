@@ -4,15 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "clinical-data-reconciliation-skill"
-version = "1.0.0"
+version = "1.1.0"
 description = "Clinical Data Reconciliation Skill - Automates P4P scoring, HL7/C-CDA validation, Drift Detection, and BigQuery/Looker orchestration."
 authors = [{ name = "Clinical Data Engineering Team" }]
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = [
     "pyyaml>=6.0",
-    "pandas>=2.0.0",
 ]
 
 [project.optional-dependencies]
@@ -22,3 +21,7 @@ test = [
 
 [project.scripts]
 clinical-reconcile = "clinical_reconciliation.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["clinical_reconciliation*"]

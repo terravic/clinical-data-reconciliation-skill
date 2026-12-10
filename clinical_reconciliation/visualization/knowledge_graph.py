@@ -7,14 +7,17 @@ Optimized for clean, uncluttered visual display with concise labels,
 circular nodes, and semantic color-coding.
 """
 
+import hashlib
 import re
 from typing import Any, Dict, List, Optional, Set
-from ..rules.models import ComplianceStatus, HealthPlanRubric, ReconciliationReport, USCDISpecification
+from ..rules.models import ComplianceStatus, DomainType, HealthPlanRubric, ReconciliationReport, USCDISpecification
 
 
 def _slugify(text: str) -> str:
-    """Creates a sanitized identifier string."""
-    return re.sub(r"[^a-zA-Z0-9_]+", "_", text).strip("_").lower()
+    """Creates a collision-resistant sanitized identifier string."""
+    base = re.sub(r"[^a-zA-Z0-9_]+", "_", text).strip("_").lower() or "id"
+    digest = hashlib.sha1(text.encode("utf-8")).hexdigest()[:8]
+    return f"{base}_{digest}"
 
 
 def _shorten_provider_name(name: str) -> str:
@@ -62,8 +65,16 @@ def _shorten_ehr_name(ehr: str) -> str:
     return ehr.split()[0] if ehr else "EHR"
 
 
-def _shorten_rule_name(field_id: str, field_name: str) -> str:
+def _shorten_rule_name(field_id: str, field_name: str, domain: Optional[DomainType] = None) -> str:
     """Generates concise clinical rule label."""
+    if domain == DomainType.HL7_DISCHARGE_DISPOSITION:
+        return "HL7 Disp (PV1-36)"
+    if domain == DomainType.CCDA_MEDICATION_RXNORM:
+        return "C-CDA RxNorm"
+    if domain == DomainType.ENCOUNTER_DIAGNOSIS:
+        return "ICD-10 Diagnosis"
+    if domain == DomainType.LAB_RESULTS_LOINC:
+        return "LOINC Labs"
     f_lower = (field_id + " " + field_name).lower()
     if "disp" in f_lower or "hl7" in f_lower or "0112" in f_lower or "ub" in f_lower:
         return "HL7 Disp (PV1-36)"
@@ -136,6 +147,7 @@ class ClinicalKnowledgeGraphBuilder:
         nodes: List[Dict[str, Any]] = []
         edges: List[Dict[str, Any]] = []
         node_ids: Set[str] = set()
+        edge_ids: Set[str] = set()
 
         def add_node(
             node_id: str,
@@ -162,9 +174,11 @@ class ClinicalKnowledgeGraphBuilder:
                 })
 
         def add_edge(source: str, target: str, relation: str, label: str = "", **attrs):
-            if source in node_ids and target in node_ids:
+            edge_id = f"e_{source}_{target}_{_slugify(relation)}"
+            if source in node_ids and target in node_ids and edge_id not in edge_ids:
+                edge_ids.add(edge_id)
                 edges.append({
-                    "id": f"e_{source}_{target}_{_slugify(relation)}",
+                    "id": edge_id,
                     "source": source,
                     "target": target,
                     "relation": relation,
@@ -238,11 +252,13 @@ class ClinicalKnowledgeGraphBuilder:
         )
 
         # 4. Clinical Field Quality Rules (Circular, Teal, 32px)
-        field_node_map = {}
+        field_node_map: Dict[str, str] = {}
+        domain_node_map: Dict[DomainType, str] = {}
         for fs in report.field_scores:
             field_id = f"rule_{_slugify(fs.field_id)}"
             field_node_map[fs.field_id] = field_id
-            short_rule_lbl = _shorten_rule_name(fs.field_id, fs.field_name)
+            domain_node_map.setdefault(fs.domain, field_id)
+            short_rule_lbl = _shorten_rule_name(fs.field_id, fs.field_name, fs.domain)
             add_node(
                 node_id=field_id,
                 short_label=short_rule_lbl,
@@ -265,10 +281,10 @@ class ClinicalKnowledgeGraphBuilder:
             # Rubric enforces field rule
             add_edge(rubric_node_id, field_id, "ENFORCES_RULE", "enforces")
 
-            # Link field rules to appropriate standard vocabularies
-            if "disposition" in fs.field_id.lower() or "hl7" in fs.field_id.lower():
+            # Link field rules to standard vocabularies by typed domain
+            if fs.domain == DomainType.HL7_DISCHARGE_DISPOSITION:
                 add_edge(field_id, voc_ub04_id, "REQUIRES_TERMINOLOGY", "requires")
-            if "rx" in fs.field_id.lower() or "med" in fs.field_id.lower() or "ccda" in fs.field_id.lower():
+            elif fs.domain == DomainType.CCDA_MEDICATION_RXNORM:
                 add_edge(field_id, voc_rxnorm_id, "REQUIRES_TERMINOLOGY", "requires")
 
         # 5. EHR Vendors (Circular, Amber, 30px)
@@ -326,11 +342,16 @@ class ClinicalKnowledgeGraphBuilder:
             if p.ehr_system in ehr_node_map:
                 add_edge(prov_id, ehr_node_map[p.ehr_system], "USES_EHR", "uses")
 
-            # Link Provider to Field Rules
+            # Link Provider to Field Rules using typed domain
             for fs in report.field_scores:
                 rule_id = field_node_map.get(fs.field_id)
                 if rule_id:
-                    score_val = p.hl7_disposition_score if "hl7" in fs.field_id.lower() else p.ccda_rxnorm_score
+                    if fs.domain == DomainType.HL7_DISCHARGE_DISPOSITION:
+                        score_val = p.hl7_disposition_score
+                    elif fs.domain == DomainType.CCDA_MEDICATION_RXNORM:
+                        score_val = p.ccda_rxnorm_score
+                    else:
+                        score_val = p.combined_p4p_score
                     add_edge(prov_id, rule_id, "SCORED_ON", f"{int(score_val)}%")
 
             # Link Provider to Flagged Local Codes (Circular, Ruby Red, 24px)
@@ -351,15 +372,19 @@ class ClinicalKnowledgeGraphBuilder:
                         source_provider=p.provider_name,
                         ehr_vendor=p.ehr_system,
                     )
-                    # Associate code with likely target rule
-                    if any(kw in code.lower() for kw in ["metf", "rx", "med", "cui", "local", "amox", "lisa"]):
-                        rx_rule = next((r_id for f_id, r_id in field_node_map.items() if "rx" in f_id.lower() or "ccda" in f_id.lower()), None)
-                        if rx_rule:
-                            add_edge(code_node_id, rx_rule, "VIOLATES_RULE", "violates")
-                    else:
-                        hl7_rule = next((r_id for f_id, r_id in field_node_map.items() if "hl7" in f_id.lower() or "disp" in f_id.lower()), None)
-                        if hl7_rule:
-                            add_edge(code_node_id, hl7_rule, "VIOLATES_RULE", "violates")
+                    # Associate code with target rule by prefix/domain
+                    code_lower = code.lower()
+                    is_ccda_code = code_lower.startswith("c-cda") or (
+                        not code_lower.startswith("hl7")
+                        and any(kw in code_lower for kw in ["metf", "rx", "med", "cui", "local", "amox", "lisa"])
+                    )
+                    target_rule = (
+                        domain_node_map.get(DomainType.CCDA_MEDICATION_RXNORM)
+                        if is_ccda_code
+                        else domain_node_map.get(DomainType.HL7_DISCHARGE_DISPOSITION)
+                    )
+                    if target_rule:
+                        add_edge(code_node_id, target_rule, "VIOLATES_RULE", "violates")
 
                 # Edge from Provider to Invalid Code
                 add_edge(prov_id, code_node_id, "EMITTED_CODE", "emitted")

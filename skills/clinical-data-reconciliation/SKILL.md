@@ -100,7 +100,7 @@ When an agent is asked to perform reconciliation tasks, follow these standardize
    - Present the Markdown summary table.
    - Highlight Overall P4P Score, Passing vs Failing facilities, and root causes for failures.
    - Provide clickable links to the generated interactive Canvas HTML dashboard (`.html`), Knowledge Graph (`.json`), CSV, and JSON scorecard artifacts.
-   - In Canvas environments (Gemini Enterprise App, Spark, Antigravity), point the user to the interactive dashboard in the Canvas iframe preview.
+   - In Canvas-enabled agent environments, point the user to the interactive dashboard in the Canvas iframe preview.
 
 ---
 

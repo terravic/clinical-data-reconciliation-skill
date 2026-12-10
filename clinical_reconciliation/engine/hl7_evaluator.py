@@ -11,9 +11,18 @@ from ..rules.models import (
     DomainType,
     FieldScore,
     FieldValidationRule,
-    HealthPlanRubric,
-    ProviderScore,
 )
+
+
+def _first_non_empty(rec: Dict[str, Any], keys: Tuple[str, ...], default: str) -> str:
+    """Returns the first non-None, non-blank string value for the given keys."""
+    for key in keys:
+        val = rec.get(key)
+        if val is not None:
+            text = str(val).strip()
+            if text:
+                return text
+    return default
 
 
 class HL7DispositionEvaluator:
@@ -55,13 +64,13 @@ class HL7DispositionEvaluator:
         invalid_dist: Counter = Counter()
         provider_stats: Dict[str, Dict[str, Any]] = {}
 
-        allowed_codes_set = set(str(c).strip().upper() for c in rule.allowed_codes)
+        allowed_codes_set = {str(c).strip().upper() for c in rule.allowed_codes}
 
         for rec in records:
-            provider_id = str(rec.get("facility_id", rec.get("provider_id", "UNKNOWN_FACILITY")))
-            provider_name = str(rec.get("facility_name", rec.get("provider_name", provider_id)))
-            ehr_system = str(rec.get("ehr_vendor", rec.get("ehr_system", "Unknown EHR")))
-            facility_type = str(rec.get("facility_type", "Hospital"))
+            provider_id = _first_non_empty(rec, ("facility_id", "provider_id"), "UNKNOWN_FACILITY")
+            provider_name = _first_non_empty(rec, ("facility_name", "provider_name"), provider_id)
+            ehr_system = _first_non_empty(rec, ("ehr_vendor", "ehr_system"), "Unknown EHR")
+            facility_type = _first_non_empty(rec, ("facility_type",), "Hospital")
 
             if provider_id not in provider_stats:
                 provider_stats[provider_id] = {
@@ -82,7 +91,7 @@ class HL7DispositionEvaluator:
             raw_disp = rec.get("discharge_disposition_code", rec.get("PV1_36", rec.get("discharge_disposition", "")))
             code_str = str(raw_disp).strip().upper() if raw_disp is not None else ""
 
-            if not code_str or code_str in ("NULL", "NONE", ""):
+            if not code_str or code_str in ("NULL", "NONE"):
                 missing_count += 1
                 p["missing"] += 1
                 invalid_dist["[BLANK/MISSING]"] += 1
@@ -107,13 +116,13 @@ class HL7DispositionEvaluator:
         remediation_notes = []
         if missing_count > 0:
             remediation_notes.append(
-                f"{missing_count} records ({round(missing_count/total_evaluated*100, 1)}%) missing discharge disposition in PV1-36."
+                f"{missing_count} records ({round(missing_count / total_evaluated * 100, 1)}%) missing discharge disposition in PV1-36."
             )
         if invalid_count > 0:
-            top_invalid = invalid_dist.most_common(5)
+            top_invalid = [(c, n) for c, n in invalid_dist.most_common() if c != "[BLANK/MISSING]"][:5]
             invalid_summary = ", ".join(f"'{c}' ({n}x)" for c, n in top_invalid)
             remediation_notes.append(
-                f"Encountered unapproved or legacy code values: {invalid_summary}. Allowed codes: {sorted(list(allowed_codes_set))}"
+                f"Encountered unapproved or legacy code values: {invalid_summary}. Allowed codes: {sorted(allowed_codes_set)}"
             )
 
         field_score = FieldScore(

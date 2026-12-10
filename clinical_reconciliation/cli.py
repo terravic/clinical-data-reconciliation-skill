@@ -4,38 +4,51 @@ Provides commands for scanning data, detecting drift, generating BigQuery SQL & 
 """
 
 import argparse
+import csv
 import json
+import re
 from pathlib import Path
 import sys
 from typing import Any, Dict, List
 import yaml
 
-from .rules.models import ComplianceStatus
 from .rules.parser import RuleIngestionEngine
 from .rules.drift import DriftDetector
 from .engine.reconciler import ClinicalDataReconciler
-from .bigquery.sql_generator import BigQuerySQLGenerator
 from .bigquery.view_updater import BigQueryViewUpdater
 from .visualization.scorecard import ScorecardGenerator
 from .visualization.looker_sync import LookerSemanticLayerSync
 
 
+def _configure_utf8_stdio() -> None:
+    """Ensures UTF-8 stdout/stderr encoding on platforms defaulting to legacy codepages."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
+
+
 def load_json_or_csv(file_path: Path) -> List[Dict[str, Any]]:
     if not file_path.exists():
         raise FileNotFoundError(f"File not found: {file_path}")
-    if file_path.suffix == ".json":
-        return json.loads(file_path.read_text(encoding="utf-8"))
-    elif file_path.suffix == ".csv":
-        import csv
-        with open(file_path, "r", encoding="utf-8") as f:
+    if file_path.suffix.lower() == ".csv":
+        with file_path.open("r", encoding="utf-8-sig", newline="") as f:
             return list(csv.DictReader(f))
-    else:
-        return json.loads(file_path.read_text(encoding="utf-8"))
+    raw = json.loads(file_path.read_text(encoding="utf-8-sig"))
+    if not isinstance(raw, list) or not all(isinstance(item, dict) for item in raw):
+        raise ValueError(f"Expected a JSON array of record objects in {file_path}")
+    return raw
+
+
+def _sanitize_file_token(value: str, default: str) -> str:
+    return re.sub(r"[^a-zA-Z0-9_-]+", "_", value).strip("_") or default
 
 
 def cmd_scan(args):
     print("=" * 80)
-    print(f"Running Clinical Data Reconciliation Quality Scan")
+    print("Running Clinical Data Reconciliation Quality Scan")
     print("=" * 80)
     rubric = RuleIngestionEngine.load_rubric_from_file(args.rubric)
     print(f"Loaded Rubric: {rubric.plan_name} ({rubric.rubric_id} v{rubric.version})")
@@ -63,9 +76,23 @@ def cmd_scan(args):
         previous_rubric=previous_rubric,
     )
 
+    try:
+        report.recommended_sql_view = BigQueryViewUpdater().generate_gold_view_ddl(
+            rubric=rubric,
+            transaction_month=args.period,
+        )
+        report.lookml_view_definition = LookerSemanticLayerSync().generate_lookml_view(
+            rubric=rubric,
+            transaction_month=args.period,
+        )
+    except ValueError:
+        pass
+
     scorecard = ScorecardGenerator(report, rubric=rubric, uscdi_spec=uscdi_spec)
     out_dir = Path(args.out_dir)
-    saved = scorecard.save_all(out_dir, base_name=f"scorecard_{rubric.plan_id.lower()}_{args.period.replace('-', '_')}")
+    plan_token = _sanitize_file_token(rubric.plan_id.lower(), "plan")
+    period_token = _sanitize_file_token(args.period.replace("-", "_"), "period")
+    saved = scorecard.save_all(out_dir, base_name=f"scorecard_{plan_token}_{period_token}")
 
     print("\n" + scorecard.to_markdown())
     print("=" * 80)
@@ -76,6 +103,10 @@ def cmd_scan(args):
 
 
 def cmd_drift(args):
+    if not args.compare_rubric and not args.uscdi:
+        print("Error: drift requires at least one of --compare-rubric or --uscdi.", file=sys.stderr)
+        sys.exit(2)
+
     print("=" * 80)
     print("Running Regulatory & Rubric Drift Analysis")
     print("=" * 80)
@@ -138,8 +169,13 @@ def cmd_sync_looker(args):
         project_id=args.project_id,
         dataset_gold=args.dataset_gold,
     )
-    view_lkml = sync.generate_lookml_view(rubric=rubric, transaction_month=args.period)
-    model_lkml = sync.generate_lookml_model()
+    is_versioned = not getattr(args, "unversioned", False)
+    view_lkml = sync.generate_lookml_view(
+        rubric=rubric,
+        transaction_month=args.period,
+        is_versioned=is_versioned,
+    )
+    model_lkml = sync.generate_lookml_model(transaction_month=args.period)
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -176,6 +212,7 @@ def cmd_migrate_vba(args):
                 "allowed_codes": r.allowed_codes,
                 "required": r.required,
                 "minimum_valid_percent": r.minimum_valid_percent,
+                "warning_valid_percent": r.warning_valid_percent,
                 "weight": r.weight,
                 "description": r.description,
             }
@@ -194,20 +231,22 @@ def cmd_demo(args):
     print("Running Clinical Data Reconciliation Skill End-to-End Demo")
     print("=" * 80)
     synthetic_dir = Path("synthetic_data")
+    if not synthetic_dir.exists():
+        synthetic_dir = Path(__file__).resolve().parent.parent / "synthetic_data"
 
-    rubric_file = synthetic_dir / "rulesets" / "health_plan_alpha_2026_p4p.yaml"
+    rubric_v1_file = synthetic_dir / "rulesets" / "health_plan_alpha_2026_p4p.yaml"
     rubric_v2_file = synthetic_dir / "rulesets" / "health_plan_alpha_2026_p4p_v2_updated.yaml"
     uscdi_file = synthetic_dir / "rulesets" / "uscdi_v3_spec.json"
     hl7_file = synthetic_dir / "bronze_silver" / "hl7v2_messages.json"
     ccda_file = synthetic_dir / "bronze_silver" / "ccda_documents.json"
-    out_dir = Path("output_scorecards")
+    out_dir = Path(getattr(args, "out_dir", "output_scorecards"))
 
     class Args:
         pass
 
     a = Args()
-    a.rubric = str(rubric_file)
-    a.previous_rubric = str(rubric_v2_file)
+    a.rubric = str(rubric_v2_file)
+    a.previous_rubric = str(rubric_v1_file)
     a.uscdi = str(uscdi_file)
     a.hl7 = str(hl7_file)
     a.ccda = str(ccda_file)
@@ -219,7 +258,7 @@ def cmd_demo(args):
     print("\n" + "=" * 80)
     print("Demo: Generating BigQuery SQL & Gold View DDL...")
     sql_args = Args()
-    sql_args.rubric = str(rubric_file)
+    sql_args.rubric = str(rubric_v2_file)
     sql_args.project_id = "healthcare-dw-prod"
     sql_args.dataset_silver = "clinical_silver"
     sql_args.dataset_gold = "clinical_gold"
@@ -231,11 +270,12 @@ def cmd_demo(args):
     print("\n" + "=" * 80)
     print("Demo: Generating LookML Semantic Layer Sync...")
     looker_args = Args()
-    looker_args.rubric = str(rubric_file)
+    looker_args.rubric = str(rubric_v2_file)
     looker_args.project_id = "healthcare-dw-prod"
     looker_args.dataset_gold = "clinical_gold"
     looker_args.connection = "bigquery_clinical_dw"
     looker_args.period = "2026-01"
+    looker_args.unversioned = False
     looker_args.out_dir = str(out_dir / "lookml")
     cmd_sync_looker(looker_args)
 
@@ -243,6 +283,7 @@ def cmd_demo(args):
 
 
 def main():
+    _configure_utf8_stdio()
     parser = argparse.ArgumentParser(
         prog="clinical-reconcile",
         description="Clinical Data Reconciliation Skill - Automates P4P scoring, HL7/C-CDA validation, Drift Detection, and BigQuery/Looker orchestration.",
@@ -285,6 +326,7 @@ def main():
     p_looker.add_argument("--dataset-gold", default="clinical_gold", help="Gold dataset name")
     p_looker.add_argument("--connection", default="bigquery_clinical_dw", help="Looker connection name")
     p_looker.add_argument("--period", default="2026-01", help="Evaluation period (YYYY-MM)")
+    p_looker.add_argument("--unversioned", action="store_true", help="Target unversioned current Gold view")
     p_looker.add_argument("--out-dir", default="./output_lookml", help="Directory to save LookML files")
     p_looker.set_defaults(func=cmd_sync_looker)
 
@@ -296,6 +338,7 @@ def main():
 
     # Demo command
     p_demo = subparsers.add_parser("demo", help="Run end-to-end demo using synthetic data")
+    p_demo.add_argument("--out-dir", default="output_scorecards", help="Directory to save demo artifacts")
     p_demo.set_defaults(func=cmd_demo)
 
     args = parser.parse_args()
