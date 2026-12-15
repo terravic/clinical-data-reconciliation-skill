@@ -4,13 +4,38 @@ Renders standalone, interactive HTML5/JS/CSS executive dashboards and knowledge 
 visualizations designed for agent harness Canvas iframes.
 """
 
+from dataclasses import asdict
 import html as html_lib
 import json
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 from ..bigquery.view_updater import BigQueryViewUpdater
 from ..rules.models import ComplianceStatus, HealthPlanRubric, ReconciliationReport, USCDISpecification
 from .knowledge_graph import ClinicalKnowledgeGraphBuilder
 from .looker_sync import LookerSemanticLayerSync
+
+_JSON_HTML_ESCAPE_TABLE = str.maketrans({
+    "&": "\\u0026",
+    "<": "\\u003c",
+    ">": "\\u003e",
+    "\u2028": "\\u2028",
+    "\u2029": "\\u2029",
+})
+
+_STATUS_HEX_COLORS = {
+    ComplianceStatus.PASS: "#10B981",
+    ComplianceStatus.WARNING: "#F59E0B",
+    ComplianceStatus.FAIL: "#EF4444",
+}
+
+_STATUS_BADGE_CLASSES = {
+    ComplianceStatus.PASS: "badge-pass",
+    ComplianceStatus.WARNING: "badge-warn",
+    ComplianceStatus.FAIL: "badge-fail",
+}
+
+
+def _escape_html(val: Any) -> str:
+    return html_lib.escape(str(val), quote=True)
 
 
 class CanvasDashboardGenerator:
@@ -21,112 +46,80 @@ class CanvasDashboardGenerator:
         report: ReconciliationReport,
         rubric: Optional[HealthPlanRubric] = None,
         uscdi_spec: Optional[USCDISpecification] = None,
+        graph_data: Optional[Dict[str, Any]] = None,
     ):
         self.report = report
         self.rubric = rubric
         self.uscdi_spec = uscdi_spec
-        self.graph_data = ClinicalKnowledgeGraphBuilder.build_graph(report, rubric, uscdi_spec)
+        self.graph_data = (
+            graph_data
+            if graph_data is not None
+            else ClinicalKnowledgeGraphBuilder.build_graph(report, rubric, uscdi_spec)
+        )
+
+    def _resolve_code_artifacts(self) -> Tuple[str, str]:
+        rep = self.report
+        sql_view_text = rep.recommended_sql_view
+        lookml_text = rep.lookml_view_definition
+        if self.rubric is None:
+            return sql_view_text, lookml_text
+
+        # Custom non-YYYY-MM evaluation periods cannot be formatted into monthly BigQuery/LookML views.
+        if not sql_view_text:
+            try:
+                sql_view_text = BigQueryViewUpdater().generate_gold_view_ddl(
+                    rubric=self.rubric,
+                    transaction_month=rep.evaluated_period,
+                )
+            except ValueError:
+                sql_view_text = ""
+        if not lookml_text:
+            try:
+                lookml_text = LookerSemanticLayerSync().generate_lookml_view(
+                    rubric=self.rubric,
+                    transaction_month=rep.evaluated_period,
+                )
+            except ValueError:
+                lookml_text = ""
+        return sql_view_text, lookml_text
+
+    def _render_field_rows(self) -> str:
+        rows = []
+        for fs in self.report.field_scores:
+            badge_class = _STATUS_BADGE_CLASSES.get(fs.status, "badge-fail")
+            rows.append(
+                f"""
+              <tr>
+                <td><strong>{_escape_html(fs.field_name)}</strong><br><small style="color:#64748B;">{_escape_html(fs.field_id)}</small></td>
+                <td><code>{_escape_html(fs.domain.value)}</code></td>
+                <td>{fs.target_threshold}%</td>
+                <td>{fs.total_evaluated:,}</td>
+                <td><span style="color:#10B981; font-weight:600;">{fs.valid_count:,}</span></td>
+                <td><span style="color:#EF4444; font-weight:600;">{fs.invalid_count:,}</span></td>
+                <td><span style="color:#F59E0B; font-weight:600;">{fs.missing_count:,}</span></td>
+                <td><strong>{fs.field_quality_percent}%</strong></td>
+                <td><span class="badge {badge_class}">{_escape_html(fs.status.value)}</span></td>
+              </tr>
+              """
+            )
+        return "".join(rows)
 
     def generate_html(self) -> str:
         """Generates a complete, self-contained single-page Canvas application."""
         rep = self.report
-        sql_view_text = rep.recommended_sql_view
-        lookml_text = rep.lookml_view_definition
-        if self.rubric is not None:
-            if not sql_view_text:
-                try:
-                    sql_view_text = BigQueryViewUpdater().generate_gold_view_ddl(
-                        rubric=self.rubric,
-                        transaction_month=rep.evaluated_period,
-                    )
-                except ValueError:
-                    sql_view_text = ""
-            if not lookml_text:
-                try:
-                    lookml_text = LookerSemanticLayerSync().generate_lookml_view(
-                        rubric=self.rubric,
-                        transaction_month=rep.evaluated_period,
-                    )
-                except ValueError:
-                    lookml_text = ""
+        sql_view_text, lookml_text = self._resolve_code_artifacts()
 
-        report_dict = {
-            "report_id": rep.report_id,
-            "rubric_id": rep.rubric_id,
-            "plan_name": rep.plan_name,
-            "rubric_version": rep.rubric_version,
-            "uscdi_version": rep.uscdi_version,
-            "evaluated_period": rep.evaluated_period,
-            "total_hl7_evaluated": rep.total_hl7_evaluated,
-            "total_ccda_evaluated": rep.total_ccda_evaluated,
-            "overall_p4p_score": rep.overall_p4p_score,
-            "overall_status": rep.overall_status.value,
-            "timestamp": rep.timestamp,
-            "recommended_sql_view": sql_view_text,
-            "lookml_view_definition": lookml_text,
-            "field_scores": [
-                {
-                    "field_id": fs.field_id,
-                    "field_name": fs.field_name,
-                    "domain": fs.domain.value,
-                    "total_evaluated": fs.total_evaluated,
-                    "valid_count": fs.valid_count,
-                    "invalid_count": fs.invalid_count,
-                    "missing_count": fs.missing_count,
-                    "field_quality_percent": fs.field_quality_percent,
-                    "target_threshold": fs.target_threshold,
-                    "status": fs.status.value,
-                    "invalid_code_distribution": fs.invalid_code_distribution,
-                    "remediation_notes": fs.remediation_notes,
-                }
-                for fs in rep.field_scores
-            ],
-            "provider_scores": [
-                {
-                    "provider_id": p.provider_id,
-                    "provider_name": p.provider_name,
-                    "facility_type": p.facility_type,
-                    "ehr_system": p.ehr_system,
-                    "total_records": p.total_records,
-                    "hl7_records": p.hl7_records,
-                    "ccda_records": p.ccda_records,
-                    "hl7_disposition_score": p.hl7_disposition_score,
-                    "ccda_rxnorm_score": p.ccda_rxnorm_score,
-                    "combined_p4p_score": p.combined_p4p_score,
-                    "status": p.status.value,
-                    "non_compliant_reasons": p.non_compliant_reasons,
-                    "non_standard_codes_detected": p.non_standard_codes_detected,
-                }
-                for p in rep.provider_scores
-            ],
-            "drift_alerts": [
-                {
-                    "severity": d.severity.value,
-                    "drift_type": d.drift_type.value,
-                    "title": d.title,
-                    "description": d.description,
-                    "affected_field_id": d.affected_field_id,
-                    "previous_value": d.previous_value,
-                    "new_value": d.new_value,
-                    "recommended_action": d.recommended_action,
-                    "detected_at": d.detected_at,
-                }
-                for d in rep.drift_alerts
-            ],
-        }
+        report_dict = asdict(rep)
+        report_dict["recommended_sql_view"] = sql_view_text
+        report_dict["lookml_view_definition"] = lookml_text
 
         full_payload = {
             "report": report_dict,
             "graph": self.graph_data,
         }
-        json_data_str = (
-            json.dumps(full_payload, indent=2)
-            .replace("&", "\\u0026")
-            .replace("<", "\\u003c")
-            .replace(">", "\\u003e")
-            .replace("\u2028", "\\u2028")
-            .replace("\u2029", "\\u2029")
-        )
+        json_data_str = json.dumps(
+            full_payload, separators=(",", ":"), allow_nan=False
+        ).translate(_JSON_HTML_ESCAPE_TABLE)
 
         # Initialize simulator threshold from rubric overall_pass_threshold (never field_scores[0])
         target_thresh = (
@@ -135,15 +128,16 @@ class CanvasDashboardGenerator:
             else 85.0
         )
 
-        esc = lambda val: html_lib.escape(str(val), quote=True)
-        escaped_plan_name = esc(rep.plan_name)
-        escaped_rubric_id = esc(rep.rubric_id)
-        escaped_rubric_version = esc(rep.rubric_version)
-        escaped_period = esc(rep.evaluated_period)
-        escaped_uscdi = esc(rep.uscdi_version.upper())
-        escaped_overall_status = esc(rep.overall_status.value)
-        escaped_sql_view = esc(sql_view_text or "-- BigQuery DDL will appear here")
-        escaped_lookml = esc(lookml_text or "# LookML view will appear here")
+        escaped_plan_name = _escape_html(rep.plan_name)
+        escaped_rubric_id = _escape_html(rep.rubric_id)
+        escaped_rubric_version = _escape_html(rep.rubric_version)
+        escaped_period = _escape_html(rep.evaluated_period)
+        escaped_uscdi = _escape_html(rep.uscdi_version.upper())
+        escaped_overall_status = _escape_html(rep.overall_status.value)
+        escaped_sql_view = _escape_html(sql_view_text or "-- BigQuery DDL will appear here")
+        escaped_lookml = _escape_html(lookml_text or "# LookML view will appear here")
+        header_badge_bg = _STATUS_HEX_COLORS.get(rep.overall_status, "#EF4444")
+        field_rows_html = self._render_field_rows()
 
         html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -162,14 +156,11 @@ class CanvasDashboardGenerator:
       --text: #0F172A;
       --text-muted: #64748B;
       --border: #E2E8F0;
-      --pass: #10B981;
       --pass-bg: #D1FAE5;
       --warn: #F59E0B;
       --warn-bg: #FEF3C7;
       --fail: #EF4444;
       --fail-bg: #FEE2E2;
-      --purple: #7C3AED;
-      --purple-bg: #EDE9FE;
     }}
     * {{ box-sizing: border-box; margin: 0; padding: 0; }}
     body {{
@@ -208,8 +199,6 @@ class CanvasDashboardGenerator:
       align-items: center;
       gap: 6px;
     }}
-    .btn-primary {{ background: var(--primary); color: white; }}
-    .btn-primary:hover {{ background: var(--primary-dark); }}
     .btn-outline {{ background: rgba(255,255,255,0.1); color: white; border-color: rgba(255,255,255,0.2); }}
     .btn-outline:hover {{ background: rgba(255,255,255,0.2); }}
     .btn-secondary {{ background: #E2E8F0; color: #334155; }}
@@ -468,7 +457,7 @@ class CanvasDashboardGenerator:
       <div class="header-actions">
         <button class="btn btn-outline" onclick="exportData('json')">📥 Export JSON</button>
         <button class="btn btn-outline" onclick="exportData('csv')">📄 Export CSV</button>
-        <span class="badge" id="header-status-badge" style="background:{'#10B981' if rep.overall_status == ComplianceStatus.PASS else ('#F59E0B' if rep.overall_status == ComplianceStatus.WARNING else '#EF4444')}; color:white; font-size:0.9rem; padding:6px 14px;">
+        <span class="badge" id="header-status-badge" style="background:{header_badge_bg}; color:white; font-size:0.9rem; padding:6px 14px;">
           {escaped_overall_status} ({rep.overall_p4p_score}%)
         </span>
       </div>
@@ -542,19 +531,7 @@ class CanvasDashboardGenerator:
               </tr>
             </thead>
             <tbody>
-              {"".join([f'''
-              <tr>
-                <td><strong>{esc(fs.field_name)}</strong><br><small style="color:#64748B;">{esc(fs.field_id)}</small></td>
-                <td><code>{esc(fs.domain.value)}</code></td>
-                <td>{fs.target_threshold}%</td>
-                <td>{fs.total_evaluated:,}</td>
-                <td><span style="color:#10B981; font-weight:600;">{fs.valid_count:,}</span></td>
-                <td><span style="color:#EF4444; font-weight:600;">{fs.invalid_count:,}</span></td>
-                <td><span style="color:#F59E0B; font-weight:600;">{fs.missing_count:,}</span></td>
-                <td><strong>{fs.field_quality_percent}%</strong></td>
-                <td><span class="badge {'badge-pass' if fs.status == ComplianceStatus.PASS else ('badge-warn' if fs.status == ComplianceStatus.WARNING else 'badge-fail')}">{esc(fs.status.value)}</span></td>
-              </tr>
-              ''' for fs in rep.field_scores])}
+              {field_rows_html}
             </tbody>
           </table>
         </div>
@@ -566,11 +543,11 @@ class CanvasDashboardGenerator:
           <h2 class="card-title">Hospital & Facility Quality Matrix</h2>
         </div>
         <div class="filter-bar">
-          <input type="text" class="search-input" id="prov-search" placeholder="🔍 Search facility name, EHR, or issue..." oninput="filterProviders()">
-          <select class="select-input" id="ehr-filter" onchange="filterProviders()">
+          <input type="text" class="search-input" id="prov-search" placeholder="🔍 Search facility name, EHR, or issue..." oninput="renderProviders()">
+          <select class="select-input" id="ehr-filter" onchange="renderProviders()">
             <option value="ALL">All EHR Systems</option>
           </select>
-          <select class="select-input" id="status-filter" onchange="filterProviders()">
+          <select class="select-input" id="status-filter" onchange="renderProviders()">
             <option value="ALL">All Statuses</option>
             <option value="PASS">PASS Only</option>
             <option value="WARNING">WARNING Only</option>
@@ -699,7 +676,7 @@ class CanvasDashboardGenerator:
   </div>
 
   <!-- Provider Detail Drawer -->
-  <div class="drawer-overlay" id="drawer-overlay" onclick="closeDrawer(event)">
+  <div class="drawer-overlay" id="drawer-overlay" onclick="closeDrawer()">
     <div class="drawer" id="drawer-content" onclick="event.stopPropagation()">
       <div class="drawer-header">
         <h3 id="drawer-title" style="font-size:1.1rem;">Facility Details</h3>
@@ -737,15 +714,11 @@ class CanvasDashboardGenerator:
       return '"' + String(val ?? '').replace(/"/g, '""') + '"';
     }}
 
-    // Initialize application on load
-    document.addEventListener('DOMContentLoaded', () => {{
-      document.getElementById('providers-tbody').addEventListener('click', (evt) => {{
-        const btn = evt.target.closest('.inspect-provider-btn');
-        if (btn) openDrawer(btn.dataset.providerId);
-      }});
-      populateEHRFilter();
-      populateRemediationSelect();
-      updateThresholdSim(currentPassThreshold);
+    let graphInitialized = false;
+
+    function ensureGraphInitialized() {{
+      if (graphInitialized) return;
+      graphInitialized = true;
       try {{
         initCytoscape();
       }} catch (err) {{
@@ -755,23 +728,34 @@ class CanvasDashboardGenerator:
           canvas.innerHTML = '<div style="padding:80px 40px; text-align:center; color:#64748B;">Knowledge Graph could not be rendered.</div>';
         }}
       }}
+    }}
+
+    document.addEventListener('DOMContentLoaded', () => {{
+      document.getElementById('providers-tbody').addEventListener('click', (evt) => {{
+        const btn = evt.target.closest('.inspect-provider-btn');
+        if (btn) openDrawer(btn.dataset.providerId);
+      }});
+      populateEHRFilter();
+      populateRemediationSelect();
+      updateThresholdSim(currentPassThreshold);
       renderDriftAlerts();
       generateRemediationMemo();
     }});
 
-    // Tab Navigation
     function switchTab(tabId, btn) {{
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
       document.querySelectorAll('.tab-pane').forEach(pane => pane.classList.remove('active'));
       if (btn) btn.classList.add('active');
       document.getElementById(tabId).classList.add('active');
 
-      if (tabId === 'tab-graph' && cyInstance) {{
-        setTimeout(() => {{ cyInstance.resize(); cyInstance.fit(null, 30); }}, 60);
+      if (tabId === 'tab-graph') {{
+        ensureGraphInitialized();
+        if (cyInstance) {{
+          setTimeout(() => {{ cyInstance.resize(); cyInstance.fit(null, 30); }}, 60);
+        }}
       }}
     }}
 
-    // Threshold Simulator
     function updateThresholdSim(val) {{
       currentPassThreshold = parseFloat(val);
       document.getElementById('sim-thresh-display').textContent = val + '%';
@@ -779,7 +763,6 @@ class CanvasDashboardGenerator:
       renderProviders();
     }}
 
-    // Populate EHR filter dropdown
     function populateEHRFilter() {{
       const ehrSelect = document.getElementById('ehr-filter');
       const ehrs = [...new Set(APP_DATA.report.provider_scores.map(p => p.ehr_system).filter(Boolean))].sort();
@@ -791,7 +774,8 @@ class CanvasDashboardGenerator:
       }});
     }}
 
-    // Render Provider Table with Dynamic Threshold
+    const STATUS_BADGE_CLASS = {{ PASS: 'badge-pass', WARNING: 'badge-warn', FAIL: 'badge-fail' }};
+
     function renderProviders() {{
       const tbody = document.getElementById('providers-tbody');
       const search = (document.getElementById('prov-search').value || '').toLowerCase();
@@ -802,17 +786,15 @@ class CanvasDashboardGenerator:
       let html = '';
 
       APP_DATA.report.provider_scores.forEach(p => {{
-        // Dynamic status based on threshold simulator
         const isPass = p.combined_p4p_score >= currentPassThreshold;
         const currentStatus = isPass ? 'PASS' : (p.combined_p4p_score >= (currentPassThreshold - 10) ? 'WARNING' : 'FAIL');
         if (isPass) passCount++;
 
-        // Filters
         if (ehrFilter !== 'ALL' && p.ehr_system !== ehrFilter) return;
         if (statusFilter !== 'ALL' && currentStatus !== statusFilter) return;
         if (search && !p.provider_name.toLowerCase().includes(search) && !p.ehr_system.toLowerCase().includes(search) && !p.provider_id.toLowerCase().includes(search)) return;
 
-        const badgeClass = currentStatus === 'PASS' ? 'badge-pass' : (currentStatus === 'WARNING' ? 'badge-warn' : 'badge-fail');
+        const badgeClass = STATUS_BADGE_CLASS[currentStatus] || 'badge-fail';
         const scoreColor = isPass ? '#10B981' : '#EF4444';
 
         html += `
@@ -831,15 +813,10 @@ class CanvasDashboardGenerator:
 
       tbody.innerHTML = html || '<tr><td colspan="8" style="text-align:center; color:#64748B; padding:20px;">No provider facilities matching filter criteria.</td></tr>';
 
-      // Update KPI Tiles
       const totalProviders = APP_DATA.report.provider_scores.length;
       const passRate = totalProviders > 0 ? ((passCount / totalProviders) * 100).toFixed(1) : '0.0';
       document.getElementById('kpi-passing-val').innerHTML = `${{passCount}} <span style="font-size:1rem; color:#64748B;">/ ${{totalProviders}}</span>`;
       document.getElementById('kpi-pass-rate-sub').textContent = `${{passRate}}% Facility Pass Rate`;
-    }}
-
-    function filterProviders() {{
-      renderProviders();
     }}
 
     // Cytoscape Knowledge Graph Setup
@@ -1071,7 +1048,6 @@ class CanvasDashboardGenerator:
       cyInstance.fit(null, 30);
     }}
 
-    // Render Drift Alerts
     function renderDriftAlerts() {{
       const container = document.getElementById('drift-cards-container');
       if (!APP_DATA.report.drift_alerts || APP_DATA.report.drift_alerts.length === 0) {{
@@ -1080,7 +1056,7 @@ class CanvasDashboardGenerator:
       }}
 
       let html = '';
-      APP_DATA.report.drift_alerts.forEach((d, idx) => {{
+      APP_DATA.report.drift_alerts.forEach((d) => {{
         const isCrit = d.severity === 'CRITICAL' || d.severity === 'HIGH';
         html += `
           <div class="drift-alert-card ${{isCrit ? '' : 'warn'}}">
@@ -1098,7 +1074,6 @@ class CanvasDashboardGenerator:
       container.innerHTML = html;
     }}
 
-    // Remediation Generator
     function populateRemediationSelect() {{
       const sel = document.getElementById('remediation-facility-select');
       APP_DATA.report.provider_scores.forEach(p => {{
@@ -1139,7 +1114,6 @@ class CanvasDashboardGenerator:
       `;
     }}
 
-    // Drawer functions
     function openDrawer(providerId) {{
       const prov = APP_DATA.report.provider_scores.find(p => p.provider_id === providerId);
       if (!prov) return;
@@ -1173,16 +1147,19 @@ class CanvasDashboardGenerator:
       document.getElementById('drawer-overlay').style.display = 'none';
     }}
 
-    // Export Helpers
+    function downloadBlob(content, mimeType, ext) {{
+      const blob = new Blob([content], {{ type: mimeType }});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `scorecard_${{APP_DATA.report.plan_name.toLowerCase().replace(/\\s+/g, '_')}}_${{APP_DATA.report.evaluated_period}}.${{ext}}`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }}
+
     function exportData(format) {{
       if (format === 'json') {{
-        const blob = new Blob([JSON.stringify(APP_DATA.report, null, 2)], {{ type: 'application/json' }});
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `scorecard_${{APP_DATA.report.plan_name.toLowerCase().replace(/\\s+/g, '_')}}_${{APP_DATA.report.evaluated_period}}.json`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        downloadBlob(JSON.stringify(APP_DATA.report, null, 2), 'application/json', 'json');
       }} else if (format === 'csv') {{
         let csv = "Provider ID,Provider Name,EHR System,Combined Score (%),HL7 Score (%),CCDA Score (%),Status\\n";
         APP_DATA.report.provider_scores.forEach(p => {{
@@ -1196,13 +1173,7 @@ class CanvasDashboardGenerator:
             csvCell(p.status),
           ].join(',') + "\\n";
         }});
-        const blob = new Blob([csv], {{ type: 'text/csv;charset=utf-8' }});
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `scorecard_${{APP_DATA.report.plan_name.toLowerCase().replace(/\\s+/g, '_')}}_${{APP_DATA.report.evaluated_period}}.csv`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        downloadBlob(csv, 'text/csv;charset=utf-8', 'csv');
       }}
     }}
 

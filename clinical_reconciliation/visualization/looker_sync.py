@@ -7,7 +7,7 @@ querying BigQuery Gold Tier clinical quality scores natively without data duplic
 import re
 from typing import Optional
 from ..bigquery.sql_generator import (
-    sanitize_bq_label,
+    resolve_gold_view_name,
     sanitize_comment,
     validate_bq_identifier,
     validate_bq_project,
@@ -45,17 +45,16 @@ class LookerSemanticLayerSync:
         is_versioned: bool = True,
     ) -> str:
         """
-        Generates clinical_data_reconciliation.view.lkml
+        Generates clinical_quality_scores.view.lkml
         """
         transaction_month = validate_transaction_month(transaction_month)
-        sanitized_plan = sanitize_bq_label(rubric.plan_id)
-        month_suffix = sanitize_bq_label(transaction_month)
-        if gold_view_name:
-            gold_view_name = validate_bq_identifier(gold_view_name, "gold_view_name")
-        elif is_versioned:
-            gold_view_name = f"v_gold_quality_scores_{sanitized_plan}_{month_suffix}"
-        else:
-            gold_view_name = f"v_gold_clinical_quality_scores_{sanitized_plan}_current"
+        gold_view_name = resolve_gold_view_name(
+            rubric.plan_id,
+            transaction_month,
+            view_name=gold_view_name,
+            is_versioned=is_versioned,
+            label="gold_view_name",
+        )
 
         plan_comment = sanitize_comment(rubric.plan_name)
         rubric_id_comment = sanitize_comment(rubric.rubric_id)
@@ -218,7 +217,7 @@ view: clinical_quality_scores {{
         transaction_month: str = "2026-01",
     ) -> str:
         """
-        Generates clinical_reconciliation.model.lkml
+        Generates clinical_data_reconciliation.model.lkml
         """
         model_name = _validate_looker_name(model_name, "model_name")
         transaction_month = validate_transaction_month(transaction_month)

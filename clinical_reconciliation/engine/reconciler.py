@@ -5,14 +5,16 @@ detects regulatory drift, scores providers, and compiles reconciliation reports.
 """
 
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 from datetime import datetime, timezone
 
 from ..rules.models import (
     ComplianceStatus,
+    DEFAULT_WARNING_MARGIN,
     DomainType,
     DriftAlert,
     FieldScore,
+    FieldValidationRule,
     HealthPlanRubric,
     ProviderScore,
     ReconciliationReport,
@@ -23,12 +25,94 @@ from .hl7_evaluator import HL7DispositionEvaluator
 from .ccda_evaluator import CCDAMedicationEvaluator
 
 
+def _weighted_score(weighted_pairs: Sequence[Tuple[float, float]]) -> float:
+    """Computes a weighted average over active domains, returning 0.0 if total weight is 0."""
+    total_weight = sum(weight for _, weight in weighted_pairs)
+    if total_weight <= 0:
+        return 0.0
+    weighted_sum = sum(score * weight for score, weight in weighted_pairs)
+    return round(weighted_sum / total_weight, 2)
+
+
 class ClinicalDataReconciler:
     """Orchestrates quality evaluation across clinical datasets against active rubrics."""
 
     def __init__(self, rubric: HealthPlanRubric, uscdi_spec: Optional[USCDISpecification] = None):
         self.rubric = rubric
         self.uscdi_spec = uscdi_spec
+
+    def _build_provider_scores(
+        self,
+        hl7_provider_stats: Dict[str, Dict[str, Any]],
+        ccda_provider_stats: Dict[str, Dict[str, Any]],
+        hl7_rule: Optional[FieldValidationRule],
+        ccda_rule: Optional[FieldValidationRule],
+        hl7_weight: float,
+        ccda_weight: float,
+    ) -> List[ProviderScore]:
+        all_provider_ids = set(hl7_provider_stats).union(ccda_provider_stats)
+        pass_threshold = self.rubric.overall_pass_threshold
+        warn_threshold = pass_threshold - DEFAULT_WARNING_MARGIN
+        provider_scores: List[ProviderScore] = []
+
+        for provider_id in sorted(all_provider_ids):
+            hl7_stat = hl7_provider_stats.get(provider_id, {})
+            ccda_stat = ccda_provider_stats.get(provider_id, {})
+
+            provider_name = hl7_stat.get("provider_name", ccda_stat.get("provider_name", provider_id))
+            facility_type = hl7_stat.get("facility_type", ccda_stat.get("facility_type", "Hospital"))
+            ehr_system = hl7_stat.get("ehr_system", ccda_stat.get("ehr_system", "Unknown EHR"))
+
+            hl7_total = hl7_stat.get("total", 0)
+            hl7_score = round((hl7_stat.get("valid", 0) / hl7_total * 100.0), 2) if hl7_total > 0 else 0.0
+
+            ccda_total = ccda_stat.get("total", 0)
+            ccda_score = round((ccda_stat.get("valid", 0) / ccda_total * 100.0), 2) if ccda_total > 0 else 0.0
+
+            active_domains: List[Tuple[float, float]] = []
+            if hl7_total > 0:
+                active_domains.append((hl7_score, hl7_weight))
+            if ccda_total > 0:
+                active_domains.append((ccda_score, ccda_weight))
+            combined_score = _weighted_score(active_domains)
+
+            reasons: List[str] = []
+            non_std_codes: List[str] = []
+
+            if hl7_rule and hl7_total > 0 and hl7_score < hl7_rule.minimum_valid_percent:
+                reasons.append(
+                    f"HL7 Disposition compliance {hl7_score}% below target {hl7_rule.minimum_valid_percent}%"
+                )
+                for code, count in hl7_stat.get("invalid_codes", {}).items():
+                    non_std_codes.append(f"HL7-Disp: '{code}' ({count}x)")
+
+            if ccda_rule and ccda_total > 0 and ccda_score < ccda_rule.minimum_valid_percent:
+                reasons.append(
+                    f"C-CDA RxNorm compliance {ccda_score}% below target {ccda_rule.minimum_valid_percent}%"
+                )
+                for example in ccda_stat.get("unmapped_examples", []):
+                    non_std_codes.append(f"C-CDA-Med: {example}")
+
+            provider_status = ComplianceStatus.from_score(combined_score, pass_threshold, warn_threshold)
+            provider_scores.append(
+                ProviderScore(
+                    provider_id=provider_id,
+                    provider_name=provider_name,
+                    facility_type=facility_type,
+                    ehr_system=ehr_system,
+                    total_records=hl7_total + ccda_total,
+                    hl7_records=hl7_total,
+                    ccda_records=ccda_total,
+                    hl7_disposition_score=hl7_score,
+                    ccda_rxnorm_score=ccda_score,
+                    combined_p4p_score=combined_score,
+                    status=provider_status,
+                    non_compliant_reasons=reasons,
+                    non_standard_codes_detected=non_std_codes,
+                )
+            )
+
+        return provider_scores
 
     def reconcile(
         self,
@@ -39,127 +123,46 @@ class ClinicalDataReconciler:
     ) -> ReconciliationReport:
         """Executes full reconciliation scan on HL7v2 and C-CDA records."""
         field_scores: List[FieldScore] = []
+        evaluated_weighted_scores: List[Tuple[float, float]] = []
         hl7_provider_stats: Dict[str, Dict[str, Any]] = {}
         ccda_provider_stats: Dict[str, Dict[str, Any]] = {}
 
-        # 1. Evaluate HL7v2 Discharge Disposition rule
         hl7_rule = self.rubric.get_rule_by_domain(DomainType.HL7_DISCHARGE_DISPOSITION)
+        hl7_weight = self.rubric.get_effective_weight(hl7_rule) if hl7_rule else 0.0
         if hl7_rule:
             hl7_score, hl7_provider_stats = HL7DispositionEvaluator.evaluate_records(
                 hl7_records, hl7_rule
             )
             field_scores.append(hl7_score)
+            if hl7_score.total_evaluated > 0:
+                evaluated_weighted_scores.append((hl7_score.field_quality_percent, hl7_weight))
 
-        # 2. Evaluate C-CDA Medication RxNorm rule
         ccda_rule = self.rubric.get_rule_by_domain(DomainType.CCDA_MEDICATION_RXNORM)
+        ccda_weight = self.rubric.get_effective_weight(ccda_rule) if ccda_rule else 0.0
         if ccda_rule:
             ccda_score, ccda_provider_stats = CCDAMedicationEvaluator.evaluate_records(
                 ccda_records, ccda_rule
             )
             field_scores.append(ccda_score)
+            if ccda_score.total_evaluated > 0:
+                evaluated_weighted_scores.append((ccda_score.field_quality_percent, ccda_weight))
 
-        # 3. Compute overall P4P score across domains that actually had records evaluated
-        evaluated_field_scores = [fs for fs in field_scores if fs.total_evaluated > 0]
-        if evaluated_field_scores:
-            weighted_sum = 0.0
-            total_weight = 0.0
-            for fs in evaluated_field_scores:
-                rule = self.rubric.get_rule_by_id(fs.field_id)
-                weight = self.rubric.get_effective_weight(rule) if rule else 1.0
-                weighted_sum += fs.field_quality_percent * weight
-                total_weight += weight
-            overall_score = round(weighted_sum / total_weight, 2) if total_weight > 0 else 0.0
-        else:
-            overall_score = 0.0
+        overall_score = _weighted_score(evaluated_weighted_scores)
+        overall_status = ComplianceStatus.from_score(
+            overall_score,
+            self.rubric.overall_pass_threshold,
+            self.rubric.overall_pass_threshold - DEFAULT_WARNING_MARGIN,
+        )
 
-        if overall_score >= self.rubric.overall_pass_threshold:
-            overall_status = ComplianceStatus.PASS
-        elif overall_score >= (self.rubric.overall_pass_threshold - 10.0):
-            overall_status = ComplianceStatus.WARNING
-        else:
-            overall_status = ComplianceStatus.FAIL
+        provider_scores = self._build_provider_scores(
+            hl7_provider_stats,
+            ccda_provider_stats,
+            hl7_rule,
+            ccda_rule,
+            hl7_weight,
+            ccda_weight,
+        )
 
-        # 4. Consolidate Provider-level scores
-        all_provider_ids = set(hl7_provider_stats.keys()).union(set(ccda_provider_stats.keys()))
-        provider_scores: List[ProviderScore] = []
-
-        hl7_weight = self.rubric.get_effective_weight(hl7_rule) if hl7_rule else 0.0
-        ccda_weight = self.rubric.get_effective_weight(ccda_rule) if ccda_rule else 0.0
-        total_p_weight = hl7_weight + ccda_weight
-
-        for pid in sorted(all_provider_ids):
-            h_stat = hl7_provider_stats.get(pid, {})
-            c_stat = ccda_provider_stats.get(pid, {})
-
-            p_name = h_stat.get("provider_name", c_stat.get("provider_name", pid))
-            fac_type = h_stat.get("facility_type", c_stat.get("facility_type", "Hospital"))
-            ehr = h_stat.get("ehr_system", c_stat.get("ehr_system", "Unknown EHR"))
-
-            h_total = h_stat.get("total", 0)
-            h_valid = h_stat.get("valid", 0)
-            h_score = round((h_valid / h_total * 100.0), 2) if h_total > 0 else 0.0
-
-            c_total = c_stat.get("total", 0)
-            c_valid = c_stat.get("valid", 0)
-            c_score = round((c_valid / c_total * 100.0), 2) if c_total > 0 else 0.0
-
-            # Combined score re-normalizes across present domains and guards zero total weight
-            if h_total > 0 and c_total > 0:
-                p_combined = (
-                    round(((h_score * hl7_weight) + (c_score * ccda_weight)) / total_p_weight, 2)
-                    if total_p_weight > 0
-                    else 0.0
-                )
-            elif h_total > 0:
-                p_combined = h_score if hl7_weight > 0 else 0.0
-            elif c_total > 0:
-                p_combined = c_score if ccda_weight > 0 else 0.0
-            else:
-                p_combined = 0.0
-
-            reasons: List[str] = []
-            non_std_codes: List[str] = []
-
-            if hl7_rule and h_total > 0 and h_score < hl7_rule.minimum_valid_percent:
-                reasons.append(
-                    f"HL7 Disposition compliance {h_score}% below target {hl7_rule.minimum_valid_percent}%"
-                )
-                for code, cnt in h_stat.get("invalid_codes", {}).items():
-                    non_std_codes.append(f"HL7-Disp: '{code}' ({cnt}x)")
-
-            if ccda_rule and c_total > 0 and c_score < ccda_rule.minimum_valid_percent:
-                reasons.append(
-                    f"C-CDA RxNorm compliance {c_score}% below target {ccda_rule.minimum_valid_percent}%"
-                )
-                for ex in c_stat.get("unmapped_examples", []):
-                    non_std_codes.append(f"C-CDA-Med: {ex}")
-
-            if p_combined >= self.rubric.overall_pass_threshold:
-                p_status = ComplianceStatus.PASS
-            elif p_combined >= (self.rubric.overall_pass_threshold - 10.0):
-                p_status = ComplianceStatus.WARNING
-            else:
-                p_status = ComplianceStatus.FAIL
-
-            provider_scores.append(
-                ProviderScore(
-                    provider_id=pid,
-                    provider_name=p_name,
-                    facility_type=fac_type,
-                    ehr_system=ehr,
-                    total_records=h_total + c_total,
-                    hl7_records=h_total,
-                    ccda_records=c_total,
-                    hl7_disposition_score=h_score,
-                    ccda_rxnorm_score=c_score,
-                    combined_p4p_score=p_combined,
-                    status=p_status,
-                    non_compliant_reasons=reasons,
-                    non_standard_codes_detected=non_std_codes,
-                )
-            )
-
-        # 5. Drift Analysis
         drift_alerts: List[DriftAlert] = []
         if previous_rubric:
             drift_alerts.extend(DriftDetector.compare_rubrics(previous_rubric, self.rubric))

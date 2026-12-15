@@ -20,6 +20,9 @@ from .visualization.scorecard import ScorecardGenerator
 from .visualization.looker_sync import LookerSemanticLayerSync
 
 
+_FILE_TOKEN_RE = re.compile(r"[^a-zA-Z0-9_-]+")
+
+
 def _configure_utf8_stdio() -> None:
     """Ensures UTF-8 stdout/stderr encoding on platforms defaulting to legacy codepages."""
     for stream in (sys.stdout, sys.stderr):
@@ -31,19 +34,20 @@ def _configure_utf8_stdio() -> None:
 
 
 def load_json_or_csv(file_path: Path) -> List[Dict[str, Any]]:
-    if not file_path.exists():
-        raise FileNotFoundError(f"File not found: {file_path}")
-    if file_path.suffix.lower() == ".csv":
-        with file_path.open("r", encoding="utf-8-sig", newline="") as f:
-            return list(csv.DictReader(f))
-    raw = json.loads(file_path.read_text(encoding="utf-8-sig"))
+    try:
+        if file_path.suffix.lower() == ".csv":
+            with file_path.open("r", encoding="utf-8-sig", newline="") as f:
+                return list(csv.DictReader(f))
+        raw = json.loads(file_path.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(f"File not found: {file_path}") from exc
     if not isinstance(raw, list) or not all(isinstance(item, dict) for item in raw):
         raise ValueError(f"Expected a JSON array of record objects in {file_path}")
     return raw
 
 
 def _sanitize_file_token(value: str, default: str) -> str:
-    return re.sub(r"[^a-zA-Z0-9_-]+", "_", value).strip("_") or default
+    return _FILE_TOKEN_RE.sub("_", value).strip("_") or default
 
 
 def cmd_scan(args):
@@ -76,6 +80,7 @@ def cmd_scan(args):
         previous_rubric=previous_rubric,
     )
 
+    # Skip optional BigQuery/LookML artifacts when --period is not a YYYY-MM partition month.
     try:
         report.recommended_sql_view = BigQueryViewUpdater().generate_gold_view_ddl(
             rubric=rubric,
@@ -97,8 +102,8 @@ def cmd_scan(args):
     print("\n" + scorecard.to_markdown())
     print("=" * 80)
     print("Scorecard & Canvas Artifacts Saved:")
-    for k, v in saved.items():
-        print(f"  - [{k.upper()}]: {v}")
+    for artifact_type, artifact_path in saved.items():
+        print(f"  - [{artifact_type.upper()}]: {artifact_path}")
     print("=" * 80)
 
 
@@ -128,10 +133,10 @@ def cmd_drift(args):
         print("\n[OK] No drift or discrepancies detected. Active rubric is fully aligned.")
     else:
         print(f"\nDetected {len(alerts)} Drift Alerts:\n")
-        for idx, a in enumerate(alerts, 1):
-            print(f"{idx}. [{a.severity.value}] {a.title}")
-            print(f"   Description: {a.description}")
-            print(f"   Action:      {a.recommended_action}\n")
+        for idx, alert in enumerate(alerts, 1):
+            print(f"{idx}. [{alert.severity.value}] {alert.title}")
+            print(f"   Description: {alert.description}")
+            print(f"   Action:      {alert.recommended_action}\n")
 
 
 def cmd_generate_sql(args):
@@ -151,10 +156,10 @@ def cmd_generate_sql(args):
     )
 
     if args.out_file:
-        out_p = Path(args.out_file)
-        out_p.parent.mkdir(parents=True, exist_ok=True)
-        out_p.write_text(ddl, encoding="utf-8")
-        print(f"Saved BigQuery DDL to: {out_p}")
+        out_path = Path(args.out_file)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(ddl, encoding="utf-8")
+        print(f"Saved BigQuery DDL to: {out_path}")
     else:
         print(ddl)
 
@@ -179,14 +184,14 @@ def cmd_sync_looker(args):
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    v_file = out_dir / "clinical_quality_scores.view.lkml"
-    m_file = out_dir / "clinical_data_reconciliation.model.lkml"
+    view_file = out_dir / "clinical_quality_scores.view.lkml"
+    model_file = out_dir / "clinical_data_reconciliation.model.lkml"
 
-    v_file.write_text(view_lkml, encoding="utf-8")
-    m_file.write_text(model_lkml, encoding="utf-8")
+    view_file.write_text(view_lkml, encoding="utf-8")
+    model_file.write_text(model_lkml, encoding="utf-8")
 
-    print(f"Generated LookML View:  {v_file}")
-    print(f"Generated LookML Model: {m_file}")
+    print(f"Generated LookML View:  {view_file}")
+    print(f"Generated LookML Model: {model_file}")
 
 
 def cmd_migrate_vba(args):
@@ -220,10 +225,10 @@ def cmd_migrate_vba(args):
         ],
     }
 
-    out_p = Path(args.out_file)
-    out_p.parent.mkdir(parents=True, exist_ok=True)
-    out_p.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-    print(f"Successfully converted legacy rules into declarative YAML: {out_p}")
+    out_path = Path(args.out_file)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    print(f"Successfully converted legacy rules into declarative YAML: {out_path}")
 
 
 def cmd_demo(args):
@@ -241,42 +246,41 @@ def cmd_demo(args):
     ccda_file = synthetic_dir / "bronze_silver" / "ccda_documents.json"
     out_dir = Path(getattr(args, "out_dir", "output_scorecards"))
 
-    class Args:
-        pass
-
-    a = Args()
-    a.rubric = str(rubric_v2_file)
-    a.previous_rubric = str(rubric_v1_file)
-    a.uscdi = str(uscdi_file)
-    a.hl7 = str(hl7_file)
-    a.ccda = str(ccda_file)
-    a.period = "2026-01"
-    a.out_dir = str(out_dir)
-
-    cmd_scan(a)
+    scan_args = argparse.Namespace(
+        rubric=str(rubric_v2_file),
+        previous_rubric=str(rubric_v1_file),
+        uscdi=str(uscdi_file),
+        hl7=str(hl7_file),
+        ccda=str(ccda_file),
+        period="2026-01",
+        out_dir=str(out_dir),
+    )
+    cmd_scan(scan_args)
 
     print("\n" + "=" * 80)
     print("Demo: Generating BigQuery SQL & Gold View DDL...")
-    sql_args = Args()
-    sql_args.rubric = str(rubric_v2_file)
-    sql_args.project_id = "healthcare-dw-prod"
-    sql_args.dataset_silver = "clinical_silver"
-    sql_args.dataset_gold = "clinical_gold"
-    sql_args.period = "2026-01"
-    sql_args.unversioned = False
-    sql_args.out_file = str(out_dir / "v_gold_clinical_quality_scores.sql")
+    sql_args = argparse.Namespace(
+        rubric=str(rubric_v2_file),
+        project_id="healthcare-dw-prod",
+        dataset_silver="clinical_silver",
+        dataset_gold="clinical_gold",
+        period="2026-01",
+        unversioned=False,
+        out_file=str(out_dir / "v_gold_clinical_quality_scores.sql"),
+    )
     cmd_generate_sql(sql_args)
 
     print("\n" + "=" * 80)
     print("Demo: Generating LookML Semantic Layer Sync...")
-    looker_args = Args()
-    looker_args.rubric = str(rubric_v2_file)
-    looker_args.project_id = "healthcare-dw-prod"
-    looker_args.dataset_gold = "clinical_gold"
-    looker_args.connection = "bigquery_clinical_dw"
-    looker_args.period = "2026-01"
-    looker_args.unversioned = False
-    looker_args.out_dir = str(out_dir / "lookml")
+    looker_args = argparse.Namespace(
+        rubric=str(rubric_v2_file),
+        project_id="healthcare-dw-prod",
+        dataset_gold="clinical_gold",
+        connection="bigquery_clinical_dw",
+        period="2026-01",
+        unversioned=False,
+        out_dir=str(out_dir / "lookml"),
+    )
     cmd_sync_looker(looker_args)
 
     print("\nDemonstration complete: All 5 modules executed successfully.")
@@ -290,7 +294,6 @@ def main():
     )
     subparsers = parser.add_subparsers(dest="command", help="Available subcommands")
 
-    # Scan command
     p_scan = subparsers.add_parser("scan", help="Execute quality scan and compile scorecard")
     p_scan.add_argument("--rubric", required=True, help="Path to Health Plan Rubric YAML/JSON")
     p_scan.add_argument("--hl7", required=False, help="Path to parsed HL7v2 records (JSON/CSV)")
@@ -301,14 +304,12 @@ def main():
     p_scan.add_argument("--out-dir", default="./output_scorecards", help="Directory to save scorecards")
     p_scan.set_defaults(func=cmd_scan)
 
-    # Drift command
     p_drift = subparsers.add_parser("drift", help="Detect regulatory or rubric drift")
     p_drift.add_argument("--rubric", required=True, help="Path to active rubric YAML")
     p_drift.add_argument("--compare-rubric", required=False, help="Path to comparison rubric YAML")
     p_drift.add_argument("--uscdi", required=False, help="Path to USCDI spec JSON")
     p_drift.set_defaults(func=cmd_drift)
 
-    # SQL command
     p_sql = subparsers.add_parser("generate-sql", help="Generate BigQuery validation SQL and Gold view DDL")
     p_sql.add_argument("--rubric", required=True, help="Path to Health Plan Rubric YAML")
     p_sql.add_argument("--project-id", default="healthcare-dw-prod", help="GCP Project ID")
@@ -319,7 +320,6 @@ def main():
     p_sql.add_argument("--out-file", required=False, help="Path to save generated SQL/DDL file")
     p_sql.set_defaults(func=cmd_generate_sql)
 
-    # Looker command
     p_looker = subparsers.add_parser("sync-looker", help="Generate LookML view and explore files")
     p_looker.add_argument("--rubric", required=True, help="Path to Health Plan Rubric YAML")
     p_looker.add_argument("--project-id", default="healthcare-dw-prod", help="GCP Project ID")
@@ -330,13 +330,11 @@ def main():
     p_looker.add_argument("--out-dir", default="./output_lookml", help="Directory to save LookML files")
     p_looker.set_defaults(func=cmd_sync_looker)
 
-    # Migrate VBA command
     p_vba = subparsers.add_parser("migrate-vba", help="Migrate legacy Excel VBA macro logic to YAML rubric")
     p_vba.add_argument("--legacy-file", required=True, help="Path to legacy macro export JSON")
     p_vba.add_argument("--out-file", required=True, help="Target YAML rubric file path")
     p_vba.set_defaults(func=cmd_migrate_vba)
 
-    # Demo command
     p_demo = subparsers.add_parser("demo", help="Run end-to-end demo using synthetic data")
     p_demo.add_argument("--out-dir", default="output_scorecards", help="Directory to save demo artifacts")
     p_demo.set_defaults(func=cmd_demo)

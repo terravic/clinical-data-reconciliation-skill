@@ -7,7 +7,10 @@ validation criteria, evaluation results, drift alerts, and provider scorecards.
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional
+
+RXNORM_OID = "2.16.840.1.113883.6.88"
+DEFAULT_WARNING_MARGIN = 10.0
 
 
 class DomainType(str, Enum):
@@ -22,6 +25,16 @@ class ComplianceStatus(str, Enum):
     PASS = "PASS"
     WARNING = "WARNING"
     FAIL = "FAIL"
+
+    @classmethod
+    def from_score(
+        cls, score: float, pass_threshold: float, warning_threshold: float
+    ) -> "ComplianceStatus":
+        if score >= pass_threshold:
+            return cls.PASS
+        if score >= warning_threshold:
+            return cls.WARNING
+        return cls.FAIL
 
 
 class DriftSeverity(str, Enum):

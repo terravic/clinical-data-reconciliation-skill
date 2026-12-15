@@ -10,7 +10,7 @@ import json
 import re
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, Dict, Optional, Union
+from typing import Any, Optional, Union
 
 from ..rules.models import ComplianceStatus, HealthPlanRubric, ReconciliationReport, USCDISpecification
 from .canvas_dashboard import CanvasDashboardGenerator
@@ -106,53 +106,58 @@ class ScorecardGenerator:
     def to_markdown(self) -> str:
         """Generates executive markdown summary report."""
         rep = self.report
-
-        md = []
-        md.append("# Clinical Data Quality & P4P Reconciliation Scorecard")
-        md.append(f"**Health Plan:** {rep.plan_name} (`{rep.rubric_id}` v{rep.rubric_version}) | **USCDI Standard:** {rep.uscdi_version}")
-        md.append(f"**Period:** {rep.evaluated_period} | **Report ID:** `{rep.report_id}` | **Status:** **{rep.overall_status.value}**")
-        md.append("")
-        md.append("## Executive Summary")
-        md.append(f"- **Overall P4P Quality Score:** `{rep.overall_p4p_score}%`")
-        md.append(f"- **HL7v2 Records Evaluated:** `{rep.total_hl7_evaluated:,}`")
-        md.append(f"- **C-CDA Records Evaluated:** `{rep.total_ccda_evaluated:,}`")
-        md.append(f"- **Total Provider Facilities Scored:** `{len(rep.provider_scores)}`")
+        total_providers = len(rep.provider_scores)
         pass_count = sum(1 for p in rep.provider_scores if p.status == ComplianceStatus.PASS)
-        md.append(f"- **Provider Pass Rate:** `{round(pass_count / (len(rep.provider_scores) or 1) * 100, 1)}%` ({pass_count}/{len(rep.provider_scores)} passing)")
-        md.append("")
+        pass_rate = round((pass_count / total_providers) * 100, 1) if total_providers else 0.0
+
+        lines = [
+            "# Clinical Data Quality & P4P Reconciliation Scorecard",
+            f"**Health Plan:** {rep.plan_name} (`{rep.rubric_id}` v{rep.rubric_version}) | **USCDI Standard:** {rep.uscdi_version}",
+            f"**Period:** {rep.evaluated_period} | **Report ID:** `{rep.report_id}` | **Status:** **{rep.overall_status.value}**",
+            "",
+            "## Executive Summary",
+            f"- **Overall P4P Quality Score:** `{rep.overall_p4p_score}%`",
+            f"- **HL7v2 Records Evaluated:** `{rep.total_hl7_evaluated:,}`",
+            f"- **C-CDA Records Evaluated:** `{rep.total_ccda_evaluated:,}`",
+            f"- **Total Provider Facilities Scored:** `{total_providers}`",
+            f"- **Provider Pass Rate:** `{pass_rate}%` ({pass_count}/{total_providers} passing)",
+            "",
+        ]
 
         if rep.drift_alerts:
-            md.append("## Regulatory & Rubric Drift Alerts")
-            for d in rep.drift_alerts:
-                md.append(f"- **[{d.severity.value}] {d.title}**: {d.description}")
-                md.append(f"  - *Action:* {d.recommended_action}")
-            md.append("")
+            lines.append("## Regulatory & Rubric Drift Alerts")
+            for alert in rep.drift_alerts:
+                lines.append(f"- **[{alert.severity.value}] {alert.title}**: {alert.description}")
+                lines.append(f"  - *Action:* {alert.recommended_action}")
+            lines.append("")
 
-        md.append("## Clinical Field Quality Breakdown")
-        md.append("| Field ID | Field Name | Domain | Evaluated | Valid | Invalid | Missing | Quality Score | Status |")
-        md.append("| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |")
+        lines.extend([
+            "## Clinical Field Quality Breakdown",
+            "| Field ID | Field Name | Domain | Evaluated | Valid | Invalid | Missing | Quality Score | Status |",
+            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+        ])
         for fs in rep.field_scores:
-            s_badge = fs.status.value
-            md.append(
+            lines.append(
                 f"| `{_escape_md_cell(fs.field_id)}` | {_escape_md_cell(fs.field_name)} | {_escape_md_cell(fs.domain.value)} | {fs.total_evaluated:,} | "
                 f"{fs.valid_count:,} | {fs.invalid_count:,} | {fs.missing_count:,} | "
-                f"**{fs.field_quality_percent}%** (Target: {fs.target_threshold}%) | {s_badge} |"
+                f"**{fs.field_quality_percent}%** (Target: {fs.target_threshold}%) | {fs.status.value} |"
             )
-        md.append("")
+        lines.append("")
 
-        md.append("## Provider & Facility Performance Matrix")
-        md.append("| Facility Name | EHR Vendor | HL7 Disposition (%) | C-CDA RxNorm (%) | Combined P4P (%) | Status | Top Flagged Issue |")
-        md.append("| :--- | :--- | :--- | :--- | :--- | :--- | :--- |")
-        for p in rep.provider_scores:
-            s_badge = p.status.value
-            top_issue = p.non_compliant_reasons[0] if p.non_compliant_reasons else "All thresholds met"
-            md.append(
-                f"| **{_escape_md_cell(p.provider_name)}** | {_escape_md_cell(p.ehr_system)} | {p.hl7_disposition_score}% | "
-                f"{p.ccda_rxnorm_score}% | **{p.combined_p4p_score}%** | {s_badge} | {_escape_md_cell(top_issue)} |"
+        lines.extend([
+            "## Provider & Facility Performance Matrix",
+            "| Facility Name | EHR Vendor | HL7 Disposition (%) | C-CDA RxNorm (%) | Combined P4P (%) | Status | Top Flagged Issue |",
+            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+        ])
+        for provider in rep.provider_scores:
+            top_issue = provider.non_compliant_reasons[0] if provider.non_compliant_reasons else "All thresholds met"
+            lines.append(
+                f"| **{_escape_md_cell(provider.provider_name)}** | {_escape_md_cell(provider.ehr_system)} | {provider.hl7_disposition_score}% | "
+                f"{provider.ccda_rxnorm_score}% | **{provider.combined_p4p_score}%** | {provider.status.value} | {_escape_md_cell(top_issue)} |"
             )
-        md.append("")
+        lines.append("")
 
-        return "\n".join(md)
+        return "\n".join(lines)
 
     def to_html(self) -> str:
         """Generates a standalone, reactive HTML Canvas dashboard with knowledge graph visualization."""
@@ -180,12 +185,21 @@ class ScorecardGenerator:
             if target.resolve().parent != resolved_dir:
                 raise ValueError(f"Refusing to write outside output_dir: {target}")
 
+        # Build the knowledge graph once and share it between JSON export and Canvas HTML.
+        graph = ClinicalKnowledgeGraphBuilder.build_graph(self.report, self.rubric, self.uscdi_spec)
+        canvas = CanvasDashboardGenerator(
+            report=self.report,
+            rubric=self.rubric,
+            uscdi_spec=self.uscdi_spec,
+            graph_data=graph,
+        )
+
         json_file.write_text(self.to_json(), encoding="utf-8")
-        graph_file.write_text(self.to_knowledge_graph_json(), encoding="utf-8")
+        graph_file.write_text(json.dumps(graph, indent=2), encoding="utf-8")
         with csv_file.open("w", encoding="utf-8", newline="") as f:
             f.write(self.to_csv())
         md_file.write_text(self.to_markdown(), encoding="utf-8")
-        html_file.write_text(self.to_html(), encoding="utf-8")
+        html_file.write_text(canvas.generate_html(), encoding="utf-8")
 
         return {
             "json": str(json_file),

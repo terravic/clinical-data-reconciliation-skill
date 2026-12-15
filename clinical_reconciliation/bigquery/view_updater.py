@@ -5,13 +5,14 @@ embedding version-controlled scoring rules, audit trails, and dynamic code white
 """
 
 from typing import Optional
-from ..rules.models import DomainType, HealthPlanRubric
+from ..rules.models import DomainType, HealthPlanRubric, RXNORM_OID
 from .sql_generator import (
     BigQuerySQLGenerator,
+    DEFAULT_HL7_ALLOWED_CODES,
     escape_double_quoted,
+    resolve_gold_view_name,
     sanitize_bq_label,
     sanitize_comment,
-    validate_bq_identifier,
     validate_transaction_month,
 )
 
@@ -49,13 +50,13 @@ class BigQueryViewUpdater:
         sanitized_version = sanitize_bq_label(rubric.version)
         sanitized_uscdi = sanitize_bq_label(rubric.uscdi_version)
         month_suffix = sanitize_bq_label(transaction_month)
-
-        if view_name:
-            view_name = validate_bq_identifier(view_name, "view_name")
-        elif is_versioned:
-            view_name = f"v_gold_quality_scores_{sanitized_plan}_{month_suffix}"
-        else:
-            view_name = f"v_gold_clinical_quality_scores_{sanitized_plan}_current"
+        view_name = resolve_gold_view_name(
+            rubric.plan_id,
+            transaction_month,
+            view_name=view_name,
+            is_versioned=is_versioned,
+            label="view_name",
+        )
 
         scoring_sql = self.sql_gen.generate_gold_scoring_sql(
             rubric=rubric,
@@ -63,7 +64,7 @@ class BigQueryViewUpdater:
         )
 
         hl7_rule = rubric.get_rule_by_domain(DomainType.HL7_DISCHARGE_DISPOSITION)
-        allowed_disp = hl7_rule.allowed_codes if hl7_rule is not None else ["01", "02", "03", "06", "20"]
+        allowed_disp = hl7_rule.allowed_codes if hl7_rule is not None else DEFAULT_HL7_ALLOWED_CODES
 
         plan_comment = sanitize_comment(rubric.plan_name)
         plan_id_comment = sanitize_comment(rubric.plan_id)
@@ -84,7 +85,7 @@ class BigQueryViewUpdater:
 -- Effective Date: {effective_comment}
 -- Target Pass Threshold: {rubric.overall_pass_threshold}%
 -- Allowed HL7 Disposition Codes: {codes_comment}
--- Medication Standard: RxNorm (OID 2.16.840.1.113883.6.88)
+-- Medication Standard: RxNorm (OID {RXNORM_OID})
 -- ============================================================================
 
 CREATE OR REPLACE VIEW `{self.project_id}.{self.dataset_gold}.{view_name}`

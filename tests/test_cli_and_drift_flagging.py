@@ -3,6 +3,8 @@ Unit tests for CLI commands, legacy VBA migration, packaging, and provider sourc
 Compatible with both standard python -m unittest and pytest.
 """
 
+import argparse
+import io
 import json
 import os
 import shutil
@@ -73,34 +75,33 @@ class TestCLIAndSourceFlagging(unittest.TestCase):
         self.assertEqual(flagged[0]["remediation_priority"], "URGENT")
 
     def test_cli_generate_sql_and_looker_and_vba(self):
-        class Args:
-            pass
-
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_path = Path(tmp_dir)
             rubric_path = str(SYNTHETIC_DIR / "rulesets" / "health_plan_alpha_2026_p4p.yaml")
 
             # Test SQL generation CLI
-            sql_args = Args()
-            sql_args.rubric = rubric_path
-            sql_args.project_id = "test-gcp-dw"
-            sql_args.dataset_silver = "silver_ds"
-            sql_args.dataset_gold = "gold_ds"
-            sql_args.period = "2026-05"
-            sql_args.unversioned = False
-            sql_args.out_file = str(tmp_path / "gold_view.sql")
+            sql_args = argparse.Namespace(
+                rubric=rubric_path,
+                project_id="test-gcp-dw",
+                dataset_silver="silver_ds",
+                dataset_gold="gold_ds",
+                period="2026-05",
+                unversioned=False,
+                out_file=str(tmp_path / "gold_view.sql"),
+            )
             cmd_generate_sql(sql_args)
             self.assertTrue((tmp_path / "gold_view.sql").exists())
 
             # Test Looker sync CLI with period rollover and --unversioned
-            looker_args = Args()
-            looker_args.rubric = rubric_path
-            looker_args.project_id = "test-gcp-dw"
-            looker_args.dataset_gold = "gold_ds"
-            looker_args.connection = "conn_bigquery"
-            looker_args.period = "2026-05"
-            looker_args.unversioned = True
-            looker_args.out_dir = str(tmp_path / "looker")
+            looker_args = argparse.Namespace(
+                rubric=rubric_path,
+                project_id="test-gcp-dw",
+                dataset_gold="gold_ds",
+                connection="conn_bigquery",
+                period="2026-05",
+                unversioned=True,
+                out_dir=str(tmp_path / "looker"),
+            )
             cmd_sync_looker(looker_args)
             v_text = (tmp_path / "looker" / "clinical_quality_scores.view.lkml").read_text(encoding="utf-8")
             m_text = (tmp_path / "looker" / "clinical_data_reconciliation.model.lkml").read_text(encoding="utf-8")
@@ -108,9 +109,10 @@ class TestCLIAndSourceFlagging(unittest.TestCase):
             self.assertIn('transaction_month: "2026-05"', m_text)
 
             # Test VBA Migration CLI preserves warning_valid_percent
-            vba_args = Args()
-            vba_args.legacy_file = str(SYNTHETIC_DIR / "rulesets" / "legacy_vba_ruleset_macro_export.json")
-            vba_args.out_file = str(tmp_path / "migrated_rubric.yaml")
+            vba_args = argparse.Namespace(
+                legacy_file=str(SYNTHETIC_DIR / "rulesets" / "legacy_vba_ruleset_macro_export.json"),
+                out_file=str(tmp_path / "migrated_rubric.yaml"),
+            )
             cmd_migrate_vba(vba_args)
             migrated = yaml.safe_load((tmp_path / "migrated_rubric.yaml").read_text(encoding="utf-8"))
             self.assertEqual(migrated["field_rules"][0]["warning_valid_percent"], 80.0)
@@ -129,22 +131,20 @@ class TestCLIAndSourceFlagging(unittest.TestCase):
                 load_json_or_csv(bad_json)
 
     def test_cmd_scan_and_cmd_drift_fail_closed(self):
-        class Args:
-            pass
-
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_path = Path(tmp_dir)
             csv_hl7 = tmp_path / "HL7.CSV"
             csv_hl7.write_bytes(b"\xef\xbb\xbffacility_id,facility_name,ehr_vendor,discharge_disposition_code\r\nH1,Hosp 1,Epic,01\r\n")
 
-            scan_args = Args()
-            scan_args.rubric = str(SYNTHETIC_DIR / "rulesets" / "health_plan_alpha_2026_p4p.yaml")
-            scan_args.hl7 = str(csv_hl7)
-            scan_args.ccda = None
-            scan_args.uscdi = str(SYNTHETIC_DIR / "rulesets" / "uscdi_v3_spec.json")
-            scan_args.previous_rubric = None
-            scan_args.period = "2026-01"
-            scan_args.out_dir = str(tmp_path / "out")
+            scan_args = argparse.Namespace(
+                rubric=str(SYNTHETIC_DIR / "rulesets" / "health_plan_alpha_2026_p4p.yaml"),
+                hl7=str(csv_hl7),
+                ccda=None,
+                uscdi=str(SYNTHETIC_DIR / "rulesets" / "uscdi_v3_spec.json"),
+                previous_rubric=None,
+                period="2026-01",
+                out_dir=str(tmp_path / "out"),
+            )
             cmd_scan(scan_args)
 
             report_json = json.loads((tmp_path / "out" / "scorecard_plan-alpha_2026_01.json").read_text(encoding="utf-8"))
@@ -153,23 +153,20 @@ class TestCLIAndSourceFlagging(unittest.TestCase):
             self.assertIn("view: clinical_quality_scores", report_json["lookml_view_definition"])
 
         # cmd_drift without comparison target must fail closed with exit code 2
-        drift_args = Args()
-        drift_args.rubric = str(SYNTHETIC_DIR / "rulesets" / "health_plan_alpha_2026_p4p.yaml")
-        drift_args.compare_rubric = None
-        drift_args.uscdi = None
+        drift_args = argparse.Namespace(
+            rubric=str(SYNTHETIC_DIR / "rulesets" / "health_plan_alpha_2026_p4p.yaml"),
+            compare_rubric=None,
+            uscdi=None,
+        )
         with self.assertRaises(SystemExit) as ctx:
             cmd_drift(drift_args)
         self.assertEqual(ctx.exception.code, 2)
 
     def test_cmd_demo_rubric_ordering_and_non_repo_cwd(self):
-        class Args:
-            pass
-
         orig_cwd = os.getcwd()
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_path = Path(tmp_dir)
-            demo_args = Args()
-            demo_args.out_dir = str(tmp_path / "demo_out")
+            demo_args = argparse.Namespace(out_dir=str(tmp_path / "demo_out"))
             try:
                 os.chdir(tmp_path)
                 cmd_demo(demo_args)
@@ -185,12 +182,18 @@ class TestCLIAndSourceFlagging(unittest.TestCase):
             self.assertNotIn("USCDI Version Shift (v3 -> v2)", titles)
 
     def test_configure_utf8_stdio(self):
-        fake_out = mock.MagicMock()
-        fake_err = mock.MagicMock()
-        with mock.patch.object(sys, "stdout", fake_out), mock.patch.object(sys, "stderr", fake_err):
+        out_stream = io.TextIOWrapper(io.BytesIO(), encoding="ascii", errors="strict")
+        err_stream = io.TextIOWrapper(io.BytesIO(), encoding="ascii", errors="strict")
+        with mock.patch.object(sys, "stdout", out_stream), mock.patch.object(sys, "stderr", err_stream):
             _configure_utf8_stdio()
-        fake_out.reconfigure.assert_called_once_with(encoding="utf-8", errors="replace")
-        fake_err.reconfigure.assert_called_once_with(encoding="utf-8", errors="replace")
+        self.assertEqual(out_stream.encoding.lower(), "utf-8")
+        self.assertEqual(out_stream.errors, "replace")
+        self.assertEqual(err_stream.encoding.lower(), "utf-8")
+        self.assertEqual(err_stream.errors, "replace")
+
+        # Streams without reconfigure (e.g., StringIO) must be a safe no-op
+        with mock.patch.object(sys, "stdout", io.StringIO()), mock.patch.object(sys, "stderr", io.StringIO()):
+            _configure_utf8_stdio()
 
     def test_packaging_wheel_build_and_oss_hygiene(self):
         pyproject_text = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")

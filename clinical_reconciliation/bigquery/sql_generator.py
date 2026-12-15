@@ -5,13 +5,16 @@ validating HL7v2 and C-CDA data quality, calculating P4P scores, and diagnosing 
 """
 
 import re
-from typing import List, Optional
+from typing import Optional, Sequence
 from ..engine.ccda_evaluator import PROPRIETARY_CODE_PATTERN, RXCUI_PATTERN, RXNORM_NAMES
-from ..rules.models import DomainType, HealthPlanRubric
+from ..rules.models import DEFAULT_WARNING_MARGIN, DomainType, HealthPlanRubric
 
 _BQ_PROJECT_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$")
 _BQ_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,1023}$")
+_BQ_LABEL_RE = re.compile(r"[^a-z0-9_]+")
 _PERIOD_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+
+DEFAULT_HL7_ALLOWED_CODES = ("01", "02", "03", "06", "20")
 
 
 def validate_bq_project(project_id: str) -> str:
@@ -57,10 +60,38 @@ def sanitize_comment(value: str) -> str:
 
 
 def sanitize_bq_label(value: str) -> str:
-    return re.sub(r"[^a-z0-9_]+", "_", str(value).lower()).strip("_")[:63] or "unknown"
+    return _BQ_LABEL_RE.sub("_", str(value).lower()).strip("_")[:63] or "unknown"
 
 
-def _hl7_valid_predicate(allowed_codes: List[str]) -> str:
+def resolve_gold_view_name(
+    plan_id: str,
+    transaction_month: str,
+    *,
+    view_name: Optional[str] = None,
+    is_versioned: bool = True,
+    label: str = "view_name",
+) -> str:
+    """Resolves and validates the canonical BigQuery Gold view name shared by DDL and LookML."""
+    if view_name:
+        return validate_bq_identifier(view_name, label)
+    sanitized_plan = sanitize_bq_label(plan_id)
+    if is_versioned:
+        month_suffix = sanitize_bq_label(transaction_month)
+        return f"v_gold_quality_scores_{sanitized_plan}_{month_suffix}"
+    return f"v_gold_clinical_quality_scores_{sanitized_plan}_current"
+
+
+def _compliance_status_case(score_col: str, pass_pct: float, warn_pct: float, alias: str) -> str:
+    return (
+        "CASE\n"
+        f"    WHEN {score_col} >= {pass_pct} THEN 'PASS'\n"
+        f"    WHEN {score_col} >= {warn_pct} THEN 'WARNING'\n"
+        "    ELSE 'FAIL'\n"
+        f"  END AS {alias}"
+    )
+
+
+def _hl7_valid_predicate(allowed_codes: Sequence[str]) -> str:
     normalized = [str(c).strip().upper() for c in allowed_codes if str(c).strip()]
     if not normalized:
         return "FALSE"
@@ -121,10 +152,11 @@ class BigQuerySQLGenerator:
         transaction_month = validate_transaction_month(transaction_month)
 
         hl7_rule = rubric.get_rule_by_domain(DomainType.HL7_DISCHARGE_DISPOSITION)
-        allowed_codes = hl7_rule.allowed_codes if hl7_rule is not None else ["01", "02", "03", "06", "20"]
+        allowed_codes = hl7_rule.allowed_codes if hl7_rule is not None else DEFAULT_HL7_ALLOWED_CODES
         valid_pred = _hl7_valid_predicate(allowed_codes)
         min_pct = float(hl7_rule.minimum_valid_percent) if hl7_rule is not None else 90.0
         warn_pct = float(hl7_rule.warning_valid_percent) if hl7_rule is not None else 80.0
+        status_case = _compliance_status_case("hl7_quality_percent", min_pct, warn_pct, "compliance_status")
 
         plan_comment = sanitize_comment(rubric.plan_name)
         rubric_id_comment = sanitize_comment(rubric.rubric_id)
@@ -185,11 +217,7 @@ SELECT
   missing_disposition_count,
   hl7_quality_percent,
   {min_pct} AS target_threshold_percent,
-  CASE
-    WHEN hl7_quality_percent >= {min_pct} THEN 'PASS'
-    WHEN hl7_quality_percent >= {warn_pct} THEN 'WARNING'
-    ELSE 'FAIL'
-  END AS compliance_status
+  {status_case}
 FROM
   hl7_scored
 ORDER BY
@@ -209,6 +237,9 @@ ORDER BY
         ccda_rule = rubric.get_rule_by_domain(DomainType.CCDA_MEDICATION_RXNORM)
         min_pct = float(ccda_rule.minimum_valid_percent) if ccda_rule is not None else 95.0
         warn_pct = float(ccda_rule.warning_valid_percent) if ccda_rule is not None else 85.0
+        status_case = _compliance_status_case(
+            "rxnorm_standardization_percent", min_pct, warn_pct, "compliance_status"
+        )
 
         plan_comment = sanitize_comment(rubric.plan_name)
         rubric_id_comment = sanitize_comment(rubric.rubric_id)
@@ -275,11 +306,7 @@ SELECT
   missing_code_count,
   rxnorm_standardization_percent,
   {min_pct} AS target_threshold_percent,
-  CASE
-    WHEN rxnorm_standardization_percent >= {min_pct} THEN 'PASS'
-    WHEN rxnorm_standardization_percent >= {warn_pct} THEN 'WARNING'
-    ELSE 'FAIL'
-  END AS compliance_status
+  {status_case}
 FROM
   ccda_scored
 ORDER BY
@@ -301,14 +328,17 @@ ORDER BY
         hl7_rule = rubric.get_rule_by_domain(DomainType.HL7_DISCHARGE_DISPOSITION)
         ccda_rule = rubric.get_rule_by_domain(DomainType.CCDA_MEDICATION_RXNORM)
 
-        hl7_allowed = hl7_rule.allowed_codes if hl7_rule is not None else ["01", "02", "03", "06", "20"]
+        hl7_allowed = hl7_rule.allowed_codes if hl7_rule is not None else DEFAULT_HL7_ALLOWED_CODES
         hl7_valid_pred = _hl7_valid_predicate(hl7_allowed)
         ccda_valid_pred = _ccda_valid_rxnorm_predicate()
 
         w_hl7 = rubric.get_effective_weight(hl7_rule) if hl7_rule is not None else 0.0
         w_ccda = rubric.get_effective_weight(ccda_rule) if ccda_rule is not None else 0.0
         pass_thresh = float(rubric.overall_pass_threshold)
-        warn_thresh = round(pass_thresh - 10.0, 4)
+        warn_thresh = round(pass_thresh - DEFAULT_WARNING_MARGIN, 4)
+        status_case = _compliance_status_case(
+            "combined_p4p_score", pass_thresh, warn_thresh, "p4p_compliance_status"
+        )
 
         plan_comment = sanitize_comment(rubric.plan_name)
         rubric_id_comment = sanitize_comment(rubric.rubric_id)
@@ -397,11 +427,7 @@ SELECT
   ccda_rxnorm_score,
   combined_p4p_score,
   {pass_thresh} AS target_pass_threshold,
-  CASE
-    WHEN combined_p4p_score >= {pass_thresh} THEN 'PASS'
-    WHEN combined_p4p_score >= {warn_thresh} THEN 'WARNING'
-    ELSE 'FAIL'
-  END AS p4p_compliance_status,
+  {status_case},
   CURRENT_TIMESTAMP() AS scored_at
 FROM
   combined_scores;

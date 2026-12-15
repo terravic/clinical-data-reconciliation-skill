@@ -8,7 +8,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 import yaml
 
 
@@ -33,7 +33,7 @@ class VersionMatrixManager:
     def __init__(self, storage_path: Optional[str] = None):
         self.storage_path = Path(storage_path) if storage_path else None
         self.entries: List[VersionMatrixEntry] = []
-        if self.storage_path and self.storage_path.exists():
+        if self.storage_path:
             self.load()
 
     def register_entry(self, entry: VersionMatrixEntry) -> None:
@@ -69,9 +69,12 @@ class VersionMatrixManager:
             self.storage_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
     def load(self) -> None:
-        if not self.storage_path or not self.storage_path.exists():
+        if not self.storage_path:
             return
-        content = self.storage_path.read_text(encoding="utf-8-sig")
+        try:
+            content = self.storage_path.read_text(encoding="utf-8-sig")
+        except FileNotFoundError:
+            return
         if self.storage_path.suffix.lower() in (".yaml", ".yml"):
             raw = yaml.safe_load(content)
         else:

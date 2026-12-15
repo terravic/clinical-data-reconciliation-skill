@@ -5,24 +5,23 @@ computes quality percentages, and identifies invalid/unmapped source codes.
 """
 
 from collections import Counter
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 from ..rules.models import (
     ComplianceStatus,
     DomainType,
     FieldScore,
     FieldValidationRule,
 )
+from ._common import (
+    MISSING_CODE_LABEL,
+    NULL_SENTINELS,
+    empty_field_score,
+    first_non_empty as _first_non_empty,
+    first_present,
+    get_or_init_provider_stat,
+)
 
-
-def _first_non_empty(rec: Dict[str, Any], keys: Tuple[str, ...], default: str) -> str:
-    """Returns the first non-None, non-blank string value for the given keys."""
-    for key in keys:
-        val = rec.get(key)
-        if val is not None:
-            text = str(val).strip()
-            if text:
-                return text
-    return default
+_HL7_DISP_KEYS = ("discharge_disposition_code", "PV1_36", "discharge_disposition")
 
 
 class HL7DispositionEvaluator:
@@ -42,21 +41,7 @@ class HL7DispositionEvaluator:
         """
         total_evaluated = len(records)
         if total_evaluated == 0:
-            return (
-                FieldScore(
-                    field_id=rule.field_id,
-                    field_name=rule.field_name,
-                    domain=DomainType.HL7_DISCHARGE_DISPOSITION,
-                    total_evaluated=0,
-                    valid_count=0,
-                    invalid_count=0,
-                    missing_count=0,
-                    field_quality_percent=0.0,
-                    target_threshold=rule.minimum_valid_percent,
-                    status=ComplianceStatus.FAIL,
-                ),
-                {},
-            )
+            return empty_field_score(rule, DomainType.HL7_DISCHARGE_DISPOSITION), {}
 
         valid_count = 0
         invalid_count = 0
@@ -67,51 +52,30 @@ class HL7DispositionEvaluator:
         allowed_codes_set = {str(c).strip().upper() for c in rule.allowed_codes}
 
         for rec in records:
-            provider_id = _first_non_empty(rec, ("facility_id", "provider_id"), "UNKNOWN_FACILITY")
-            provider_name = _first_non_empty(rec, ("facility_name", "provider_name"), provider_id)
-            ehr_system = _first_non_empty(rec, ("ehr_vendor", "ehr_system"), "Unknown EHR")
-            facility_type = _first_non_empty(rec, ("facility_type",), "Hospital")
+            stats = get_or_init_provider_stat(provider_stats, rec)
+            stats["total"] += 1
 
-            if provider_id not in provider_stats:
-                provider_stats[provider_id] = {
-                    "provider_id": provider_id,
-                    "provider_name": provider_name,
-                    "facility_type": facility_type,
-                    "ehr_system": ehr_system,
-                    "total": 0,
-                    "valid": 0,
-                    "invalid": 0,
-                    "missing": 0,
-                    "invalid_codes": Counter(),
-                }
-
-            p = provider_stats[provider_id]
-            p["total"] += 1
-
-            raw_disp = rec.get("discharge_disposition_code", rec.get("PV1_36", rec.get("discharge_disposition", "")))
+            raw_disp = first_present(rec, _HL7_DISP_KEYS)
             code_str = str(raw_disp).strip().upper() if raw_disp is not None else ""
 
-            if not code_str or code_str in ("NULL", "NONE"):
+            if not code_str or code_str in NULL_SENTINELS:
                 missing_count += 1
-                p["missing"] += 1
-                invalid_dist["[BLANK/MISSING]"] += 1
-                p["invalid_codes"]["[BLANK/MISSING]"] += 1
+                stats["missing"] += 1
+                invalid_dist[MISSING_CODE_LABEL] += 1
+                stats["invalid_codes"][MISSING_CODE_LABEL] += 1
             elif code_str in allowed_codes_set:
                 valid_count += 1
-                p["valid"] += 1
+                stats["valid"] += 1
             else:
                 invalid_count += 1
-                p["invalid"] += 1
+                stats["invalid"] += 1
                 invalid_dist[code_str] += 1
-                p["invalid_codes"][code_str] += 1
+                stats["invalid_codes"][code_str] += 1
 
         quality_pct = round((valid_count / total_evaluated) * 100.0, 2)
-        if quality_pct >= rule.minimum_valid_percent:
-            status = ComplianceStatus.PASS
-        elif quality_pct >= rule.warning_valid_percent:
-            status = ComplianceStatus.WARNING
-        else:
-            status = ComplianceStatus.FAIL
+        status = ComplianceStatus.from_score(
+            quality_pct, rule.minimum_valid_percent, rule.warning_valid_percent
+        )
 
         remediation_notes = []
         if missing_count > 0:
@@ -119,7 +83,9 @@ class HL7DispositionEvaluator:
                 f"{missing_count} records ({round(missing_count / total_evaluated * 100, 1)}%) missing discharge disposition in PV1-36."
             )
         if invalid_count > 0:
-            top_invalid = [(c, n) for c, n in invalid_dist.most_common() if c != "[BLANK/MISSING]"][:5]
+            top_invalid = [
+                (c, n) for c, n in invalid_dist.most_common(6) if c != MISSING_CODE_LABEL
+            ][:5]
             invalid_summary = ", ".join(f"'{c}' ({n}x)" for c, n in top_invalid)
             remediation_notes.append(
                 f"Encountered unapproved or legacy code values: {invalid_summary}. Allowed codes: {sorted(allowed_codes_set)}"

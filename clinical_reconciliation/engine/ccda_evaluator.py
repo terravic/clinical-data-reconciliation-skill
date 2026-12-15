@@ -12,13 +12,27 @@ from ..rules.models import (
     DomainType,
     FieldScore,
     FieldValidationRule,
+    RXNORM_OID,
 )
-from .hl7_evaluator import _first_non_empty
+from ._common import (
+    MISSING_CODE_LABEL,
+    NULL_SENTINELS,
+    empty_field_score,
+    first_non_empty,
+    first_present,
+    get_or_init_provider_stat,
+)
 
-RXNORM_OID = "2.16.840.1.113883.6.88"
-RXNORM_NAMES = frozenset({"RXNORM", "RX-NORM", "2.16.840.1.113883.6.88", "URN:OID:2.16.840.1.113883.6.88"})
+RXNORM_NAMES = frozenset({"RXNORM", "RX-NORM", RXNORM_OID, f"URN:OID:{RXNORM_OID}"})
 PROPRIETARY_CODE_PATTERN = r"(LOCAL|CUSTOM|INTERNAL|HOSP|EPIC_|CERNER_|MED_CATALOG)"
 RXCUI_PATTERN = r"^[1-9][0-9]{0,7}$"
+_PROPRIETARY_CODE_RE = re.compile(PROPRIETARY_CODE_PATTERN, re.IGNORECASE)
+_RXCUI_RE = re.compile(RXCUI_PATTERN, re.ASCII)
+
+_CCDA_CODE_KEYS = ("medication_code", "code", "rxcui")
+_CCDA_OID_KEYS = ("medication_code_system_oid", "code_system_oid", "code_system")
+_CCDA_SYS_NAME_KEYS = ("medication_code_system_name", "code_system_name")
+_CCDA_DISPLAY_KEYS = ("medication_display_name", "display_name", "name")
 
 
 class CCDAMedicationEvaluator:
@@ -39,30 +53,25 @@ class CCDAMedicationEvaluator:
         oid_str = str(code_system_oid).strip().upper() if code_system_oid is not None else ""
         name_str = str(code_system_name).strip().upper() if code_system_name is not None else ""
 
-        if not code_str or code_str.upper() in ("NULL", "NONE"):
+        if not code_str or code_str.upper() in NULL_SENTINELS:
             return False, "MISSING_MEDICATION_CODE"
 
-        # Check for obvious local proprietary patterns
-        if re.search(PROPRIETARY_CODE_PATTERN, code_str, re.IGNORECASE):
+        if _PROPRIETARY_CODE_RE.search(code_str):
             return False, f"LOCAL_PROPRIETARY_CODE ({code_str})"
 
         # Explicit OID is authoritative: never allow a conflicting name to override a non-RxNorm OID.
         if oid_str:
             if oid_str not in RXNORM_NAMES:
                 return False, f"NON_RXNORM_CODE_SYSTEM ({oid_str})"
-            is_rxnorm_system = True
         elif name_str:
             if name_str not in RXNORM_NAMES and "RXNORM" not in name_str:
                 return False, f"NON_RXNORM_CODE_SYSTEM ({name_str})"
-            is_rxnorm_system = True
-        else:
-            is_rxnorm_system = False
 
         # RxNorm RxCUI is strictly positive ASCII numeric (1-8 digits)
-        if not re.fullmatch(RXCUI_PATTERN, code_str, re.ASCII):
+        if not _RXCUI_RE.fullmatch(code_str):
             return False, f"INVALID_RXCUI_FORMAT ({code_str})"
 
-        if not is_rxnorm_system:
+        if not oid_str and not name_str:
             return True, "NUMERIC_CODE_WITHOUT_EXPLICIT_OID"
 
         return True, "VALID_RXNORM"
@@ -81,21 +90,7 @@ class CCDAMedicationEvaluator:
         """
         total_evaluated = len(records)
         if total_evaluated == 0:
-            return (
-                FieldScore(
-                    field_id=rule.field_id,
-                    field_name=rule.field_name,
-                    domain=DomainType.CCDA_MEDICATION_RXNORM,
-                    total_evaluated=0,
-                    valid_count=0,
-                    invalid_count=0,
-                    missing_count=0,
-                    field_quality_percent=0.0,
-                    target_threshold=rule.minimum_valid_percent,
-                    status=ComplianceStatus.FAIL,
-                ),
-                {},
-            )
+            return empty_field_score(rule, DomainType.CCDA_MEDICATION_RXNORM), {}
 
         valid_count = 0
         invalid_count = 0
@@ -104,66 +99,45 @@ class CCDAMedicationEvaluator:
         provider_stats: Dict[str, Dict[str, Any]] = {}
 
         for rec in records:
-            provider_id = _first_non_empty(rec, ("facility_id", "provider_id"), "UNKNOWN_FACILITY")
-            provider_name = _first_non_empty(rec, ("facility_name", "provider_name"), provider_id)
-            ehr_system = _first_non_empty(rec, ("ehr_vendor", "ehr_system"), "Unknown EHR")
-            facility_type = _first_non_empty(rec, ("facility_type",), "Hospital")
+            stats = get_or_init_provider_stat(provider_stats, rec, include_unmapped=True)
+            stats["total"] += 1
 
-            if provider_id not in provider_stats:
-                provider_stats[provider_id] = {
-                    "provider_id": provider_id,
-                    "provider_name": provider_name,
-                    "facility_type": facility_type,
-                    "ehr_system": ehr_system,
-                    "total": 0,
-                    "valid": 0,
-                    "invalid": 0,
-                    "missing": 0,
-                    "invalid_codes": Counter(),
-                    "unmapped_examples": [],
-                }
-
-            p = provider_stats[provider_id]
-            p["total"] += 1
-
-            code = rec.get("medication_code", rec.get("code", rec.get("rxcui", "")))
-            oid = rec.get("medication_code_system_oid", rec.get("code_system_oid", rec.get("code_system", "")))
-            sys_name = rec.get("medication_code_system_name", rec.get("code_system_name", ""))
-            display_name = _first_non_empty(rec, ("medication_display_name", "display_name", "name"), "Unknown Drug")
-
-            code_str = str(code).strip() if code is not None else ""
-            if not code_str or code_str.upper() in ("NULL", "NONE"):
-                missing_count += 1
-                p["missing"] += 1
-                invalid_dist["[BLANK/MISSING]"] += 1
-                p["invalid_codes"]["[BLANK/MISSING]"] += 1
-                continue
+            code = first_present(rec, _CCDA_CODE_KEYS)
+            oid = first_present(rec, _CCDA_OID_KEYS)
+            sys_name = first_present(rec, _CCDA_SYS_NAME_KEYS)
 
             is_valid, reason = cls.is_valid_rxnorm(code, oid, sys_name)
             if is_valid:
                 valid_count += 1
-                p["valid"] += 1
+                stats["valid"] += 1
+            elif reason == "MISSING_MEDICATION_CODE":
+                missing_count += 1
+                stats["missing"] += 1
+                invalid_dist[MISSING_CODE_LABEL] += 1
+                stats["invalid_codes"][MISSING_CODE_LABEL] += 1
             else:
                 invalid_count += 1
-                p["invalid"] += 1
+                stats["invalid"] += 1
+                code_str = str(code).strip()
+                display_name = first_non_empty(rec, _CCDA_DISPLAY_KEYS, "Unknown Drug")
                 code_label = f"{code_str} ({display_name})"
                 invalid_dist[code_label] += 1
-                p["invalid_codes"][code_label] += 1
-                example_entry = f"{code_str}: {display_name} [{reason}]"
-                if example_entry not in p["unmapped_examples"] and len(p["unmapped_examples"]) < 5:
-                    p["unmapped_examples"].append(example_entry)
+                stats["invalid_codes"][code_label] += 1
+                if len(stats["unmapped_examples"]) < 5:
+                    example_entry = f"{code_str}: {display_name} [{reason}]"
+                    if example_entry not in stats["unmapped_examples"]:
+                        stats["unmapped_examples"].append(example_entry)
 
         quality_pct = round((valid_count / total_evaluated) * 100.0, 2)
-        if quality_pct >= rule.minimum_valid_percent:
-            status = ComplianceStatus.PASS
-        elif quality_pct >= rule.warning_valid_percent:
-            status = ComplianceStatus.WARNING
-        else:
-            status = ComplianceStatus.FAIL
+        status = ComplianceStatus.from_score(
+            quality_pct, rule.minimum_valid_percent, rule.warning_valid_percent
+        )
 
         remediation_notes = []
         if invalid_count > 0:
-            top_invalid = [(c, n) for c, n in invalid_dist.most_common() if c != "[BLANK/MISSING]"][:5]
+            top_invalid = [
+                (c, n) for c, n in invalid_dist.most_common(6) if c != MISSING_CODE_LABEL
+            ][:5]
             remediation_notes.append(
                 f"Identified {invalid_count} non-RxNorm proprietary codes (e.g., {', '.join(c for c, _ in top_invalid)}). "
                 f"Hospital EHR interface engine must map local formulary codes to standard RxCUIs."

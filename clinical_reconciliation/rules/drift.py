@@ -5,26 +5,106 @@ and flags non-compliant hospital/provider sources sending unmapped or invalid da
 """
 
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 from .models import (
     ComplianceStatus,
     DomainType,
     DriftAlert,
     DriftSeverity,
     DriftType,
-    FieldScore,
     FieldValidationRule,
     HealthPlanRubric,
     ProviderScore,
+    RXNORM_OID,
     USCDISpecification,
 )
+
+_VERSION_NUM_RE = re.compile(r"\d+")
 
 
 def _parse_version_tuple(version: str) -> Tuple[int, ...]:
     """Extracts numeric version components (e.g., 'v3.1' -> (3, 1)) for ordering."""
     cleaned = version.strip().lower().lstrip("v")
-    parts = re.findall(r"\d+", cleaned)
-    return tuple(int(p) for p in parts)
+    return tuple(int(p) for p in _VERSION_NUM_RE.findall(cleaned))
+
+
+def _is_rubric_behind_spec(rubric_ver: str, spec_ver: str) -> bool:
+    """Returns True when rubric lags spec or versions cannot be ordered numerically."""
+    if rubric_ver == spec_ver:
+        return False
+    rubric_tuple = _parse_version_tuple(rubric_ver)
+    spec_tuple = _parse_version_tuple(spec_ver)
+    # Only flag a compliance gap when the rubric lags the federal spec (or versions cannot be ordered).
+    return not (rubric_tuple and spec_tuple and rubric_tuple > spec_tuple)
+
+
+def _compare_field_rule(
+    old_rule: FieldValidationRule,
+    new_rule: FieldValidationRule,
+    old_rubric: HealthPlanRubric,
+    new_rubric: HealthPlanRubric,
+) -> List[DriftAlert]:
+    alerts: List[DriftAlert] = []
+    fid = old_rule.field_id
+
+    old_set = set(old_rule.allowed_codes)
+    new_set = set(new_rule.allowed_codes)
+    if old_set != new_set:
+        added = sorted(new_set - old_set)
+        removed = sorted(old_set - new_set)
+        alerts.append(
+            DriftAlert(
+                drift_type=DriftType.CODE_SET_CHANGED,
+                severity=DriftSeverity.HIGH,
+                title=f"Allowed Code Whitelist Modified: {new_rule.field_name}",
+                description=(
+                    f"Allowed codes for {fid} ({new_rule.field_name}) modified. "
+                    f"Added: {added or 'None'}, Removed: {removed or 'None'}."
+                ),
+                affected_field_id=fid,
+                previous_value=sorted(old_set),
+                new_value=sorted(new_set),
+                recommended_action="Regenerate BigQuery Gold view and SQL validation filters.",
+            )
+        )
+
+    if old_rule.minimum_valid_percent != new_rule.minimum_valid_percent:
+        alerts.append(
+            DriftAlert(
+                drift_type=DriftType.THRESHOLD_CHANGED,
+                severity=DriftSeverity.MEDIUM,
+                title=f"Minimum Field Threshold Changed: {new_rule.field_name}",
+                description=(
+                    f"Field pass threshold adjusted from {old_rule.minimum_valid_percent}% "
+                    f"to {new_rule.minimum_valid_percent}%."
+                ),
+                affected_field_id=fid,
+                previous_value=old_rule.minimum_valid_percent,
+                new_value=new_rule.minimum_valid_percent,
+                recommended_action="Adjust automated alerting thresholds in Looker dashboard.",
+            )
+        )
+
+    old_eff_w = old_rubric.get_effective_weight(old_rule)
+    new_eff_w = new_rubric.get_effective_weight(new_rule)
+    if abs(old_eff_w - new_eff_w) > 1e-9 or abs(old_rule.weight - new_rule.weight) > 1e-9:
+        alerts.append(
+            DriftAlert(
+                drift_type=DriftType.WEIGHTING_ADJUSTED,
+                severity=DriftSeverity.MEDIUM,
+                title=f"Scoring Weight Adjusted: {new_rule.field_name}",
+                description=(
+                    f"Effective P4P weight for {fid} ({new_rule.field_name}) changed from "
+                    f"{old_eff_w} to {new_eff_w}."
+                ),
+                affected_field_id=fid,
+                previous_value=old_eff_w,
+                new_value=new_eff_w,
+                recommended_action="Update composite P4P weighting formulas in BigQuery Gold views.",
+            )
+        )
+
+    return alerts
 
 
 class DriftDetector:
@@ -37,7 +117,6 @@ class DriftDetector:
         """Detects changes between an older and newer health plan rubric."""
         alerts: List[DriftAlert] = []
 
-        # 1. Compare USCDI version requirements (case-insensitive)
         if old_rubric.uscdi_version.strip().lower() != new_rubric.uscdi_version.strip().lower():
             alerts.append(
                 DriftAlert(
@@ -55,7 +134,6 @@ class DriftDetector:
                 )
             )
 
-        # 2. Overall pass threshold changes
         if old_rubric.overall_pass_threshold != new_rubric.overall_pass_threshold:
             alerts.append(
                 DriftAlert(
@@ -73,13 +151,12 @@ class DriftDetector:
                 )
             )
 
-        # 3. Field-level rule comparisons
         old_rules_map = {r.field_id: r for r in old_rubric.field_rules}
         new_rules_map = {r.field_id: r for r in new_rubric.field_rules}
 
-        # Check for modified or removed rules
         for fid, old_r in old_rules_map.items():
-            if fid not in new_rules_map:
+            new_r = new_rules_map.get(fid)
+            if new_r is None:
                 alerts.append(
                     DriftAlert(
                         drift_type=DriftType.CODE_SET_CHANGED,
@@ -92,69 +169,9 @@ class DriftDetector:
                         recommended_action="Archive historical scoring queries for this field.",
                     )
                 )
-            else:
-                new_r = new_rules_map[fid]
-                # Compare allowed codes (deterministically sorted)
-                old_set = set(old_r.allowed_codes)
-                new_set = set(new_r.allowed_codes)
-                if old_set != new_set:
-                    added = sorted(new_set - old_set)
-                    removed = sorted(old_set - new_set)
-                    alerts.append(
-                        DriftAlert(
-                            drift_type=DriftType.CODE_SET_CHANGED,
-                            severity=DriftSeverity.HIGH,
-                            title=f"Allowed Code Whitelist Modified: {new_r.field_name}",
-                            description=(
-                                f"Allowed codes for {fid} ({new_r.field_name}) modified. "
-                                f"Added: {added or 'None'}, Removed: {removed or 'None'}."
-                            ),
-                            affected_field_id=fid,
-                            previous_value=sorted(old_set),
-                            new_value=sorted(new_set),
-                            recommended_action="Regenerate BigQuery Gold view and SQL validation filters.",
-                        )
-                    )
+                continue
+            alerts.extend(_compare_field_rule(old_r, new_r, old_rubric, new_rubric))
 
-                # Compare thresholds
-                if old_r.minimum_valid_percent != new_r.minimum_valid_percent:
-                    alerts.append(
-                        DriftAlert(
-                            drift_type=DriftType.THRESHOLD_CHANGED,
-                            severity=DriftSeverity.MEDIUM,
-                            title=f"Minimum Field Threshold Changed: {new_r.field_name}",
-                            description=(
-                                f"Field pass threshold adjusted from {old_r.minimum_valid_percent}% "
-                                f"to {new_r.minimum_valid_percent}%."
-                            ),
-                            affected_field_id=fid,
-                            previous_value=old_r.minimum_valid_percent,
-                            new_value=new_r.minimum_valid_percent,
-                            recommended_action="Adjust automated alerting thresholds in Looker dashboard.",
-                        )
-                    )
-
-                # Compare effective scoring weights
-                old_eff_w = old_rubric.get_effective_weight(old_r)
-                new_eff_w = new_rubric.get_effective_weight(new_r)
-                if abs(old_eff_w - new_eff_w) > 1e-9 or abs(old_r.weight - new_r.weight) > 1e-9:
-                    alerts.append(
-                        DriftAlert(
-                            drift_type=DriftType.WEIGHTING_ADJUSTED,
-                            severity=DriftSeverity.MEDIUM,
-                            title=f"Scoring Weight Adjusted: {new_r.field_name}",
-                            description=(
-                                f"Effective P4P weight for {fid} ({new_r.field_name}) changed from "
-                                f"{old_eff_w} to {new_eff_w}."
-                            ),
-                            affected_field_id=fid,
-                            previous_value=old_eff_w,
-                            new_value=new_eff_w,
-                            recommended_action="Update composite P4P weighting formulas in BigQuery Gold views.",
-                        )
-                    )
-
-        # Check for newly added rules
         for fid, new_r in new_rules_map.items():
             if fid not in old_rules_map:
                 alerts.append(
@@ -182,45 +199,39 @@ class DriftDetector:
         rubric_ver = rubric.uscdi_version.strip().lower()
         spec_ver = uscdi_spec.version.strip().lower()
 
-        if rubric_ver != spec_ver:
-            rubric_tuple = _parse_version_tuple(rubric_ver)
-            spec_tuple = _parse_version_tuple(spec_ver)
-            # Only flag a compliance gap when the rubric lags the federal spec (or versions cannot be ordered).
-            if not (rubric_tuple and spec_tuple and rubric_tuple > spec_tuple):
-                alerts.append(
-                    DriftAlert(
-                        drift_type=DriftType.REGULATORY_VERSION_BUMP,
-                        severity=DriftSeverity.HIGH,
-                        title=f"USCDI Compliance Gap: Rubric {rubric.uscdi_version} vs Standard {uscdi_spec.version}",
-                        description=(
-                            f"Plan rubric is pegged to USCDI {rubric.uscdi_version}, but federal standard "
-                            f"requires USCDI {uscdi_spec.version} ({uscdi_spec.release_year})."
-                        ),
-                        affected_field_id="USCDI_VERSION",
-                        previous_value=rubric.uscdi_version,
-                        new_value=uscdi_spec.version,
-                        recommended_action="Prepare migration plan to update scoring criteria to match USCDI " + uscdi_spec.version,
-                    )
+        if _is_rubric_behind_spec(rubric_ver, spec_ver):
+            alerts.append(
+                DriftAlert(
+                    drift_type=DriftType.REGULATORY_VERSION_BUMP,
+                    severity=DriftSeverity.HIGH,
+                    title=f"USCDI Compliance Gap: Rubric {rubric.uscdi_version} vs Standard {uscdi_spec.version}",
+                    description=(
+                        f"Plan rubric is pegged to USCDI {rubric.uscdi_version}, but federal standard "
+                        f"requires USCDI {uscdi_spec.version} ({uscdi_spec.release_year})."
+                    ),
+                    affected_field_id="USCDI_VERSION",
+                    previous_value=rubric.uscdi_version,
+                    new_value=uscdi_spec.version,
+                    recommended_action=f"Prepare migration plan to update scoring criteria to match USCDI {uscdi_spec.version}",
                 )
+            )
 
-        # Check RxNorm mandate
         ccda_rule = rubric.get_rule_by_domain(DomainType.CCDA_MEDICATION_RXNORM)
-        if ccda_rule:
-            if "rxnorm" not in ccda_rule.standard_vocabulary.lower():
-                alerts.append(
-                    DriftAlert(
-                        drift_type=DriftType.CODE_SET_CHANGED,
-                        severity=DriftSeverity.CRITICAL,
-                        title="USCDI Medication Terminology Non-Conformance",
-                        description="USCDI strictly requires RxNorm for medications. Current rubric specifies: " + ccda_rule.standard_vocabulary,
-                        affected_field_id=ccda_rule.field_id,
-                        previous_value=ccda_rule.standard_vocabulary,
-                        new_value="RxNorm (2.16.840.1.113883.6.88)",
-                        recommended_action="Enforce RxNorm OID validation in C-CDA ingest pipeline.",
-                    )
+        if ccda_rule and "rxnorm" not in ccda_rule.standard_vocabulary.lower():
+            alerts.append(
+                DriftAlert(
+                    drift_type=DriftType.CODE_SET_CHANGED,
+                    severity=DriftSeverity.CRITICAL,
+                    title="USCDI Medication Terminology Non-Conformance",
+                    description=f"USCDI strictly requires RxNorm for medications. Current rubric specifies: {ccda_rule.standard_vocabulary}",
+                    affected_field_id=ccda_rule.field_id,
+                    previous_value=ccda_rule.standard_vocabulary,
+                    new_value=f"RxNorm ({RXNORM_OID})",
+                    recommended_action="Enforce RxNorm OID validation in C-CDA ingest pipeline.",
                 )
+            )
 
-        # Check SDOH mandate (required starting in USCDI v3)
+        # SDOH capture became mandatory starting in USCDI v3.
         if uscdi_spec.sdoh_required:
             has_sdoh = any(
                 r.domain == DomainType.DEMOGRAPHICS_USCDI
@@ -240,7 +251,7 @@ class DriftDetector:
                         affected_field_id="USCDI_SDOH",
                         previous_value=None,
                         new_value="Health Status / Social Determinants of Health (SDOH)",
-                        recommended_action="Add a LOINC/SNOMED-CT SDOH validation rule to align with USCDI " + uscdi_spec.version + ".",
+                        recommended_action=f"Add a LOINC/SNOMED-CT SDOH validation rule to align with USCDI {uscdi_spec.version}.",
                     )
                 )
 
