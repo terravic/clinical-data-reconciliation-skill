@@ -1,7 +1,7 @@
 """Shared internal helpers for HL7v2 and C-CDA quality evaluators."""
 
 from collections import Counter
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, List, Tuple
 
 from ..rules.models import ComplianceStatus, DomainType, FieldScore, FieldValidationRule
 
@@ -13,10 +13,11 @@ def first_non_empty(rec: Dict[str, Any], keys: Tuple[str, ...], default: str) ->
     """Returns the first non-None, non-blank string value for the given keys."""
     for key in keys:
         val = rec.get(key)
-        if val is not None:
-            text = str(val).strip()
-            if text:
-                return text
+        if val is None:
+            continue
+        text = str(val).strip()
+        if text:
+            return text
     return default
 
 
@@ -26,6 +27,21 @@ def first_present(rec: Dict[str, Any], keys: Tuple[str, ...], default: Any = "")
         if key in rec:
             return rec[key]
     return default
+
+
+def percent(valid: int, total: int) -> float:
+    """Returns a zero-safe percentage rounded to two decimal places."""
+    return round((valid / total) * 100.0, 2) if total > 0 else 0.0
+
+
+def top_non_missing_codes(invalid_dist: Counter, limit: int = 5) -> List[Tuple[str, int]]:
+    """Returns the top non-missing invalid codes, excluding MISSING_CODE_LABEL."""
+    # Fetch limit + 1 so excluding MISSING_CODE_LABEL still leaves up to `limit` items.
+    return [
+        (code, count)
+        for code, count in invalid_dist.most_common(limit + 1)
+        if code != MISSING_CODE_LABEL
+    ][:limit]
 
 
 def empty_field_score(rule: FieldValidationRule, domain: DomainType) -> FieldScore:

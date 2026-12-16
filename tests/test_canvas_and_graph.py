@@ -4,8 +4,10 @@ Compatible with both standard python -m unittest and pytest.
 """
 
 import json
+import re
 import tempfile
 import unittest
+from html.parser import HTMLParser
 from pathlib import Path
 
 from clinical_reconciliation.rules.models import (
@@ -21,6 +23,68 @@ from clinical_reconciliation.visualization.scorecard import ScorecardGenerator
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SYNTHETIC_DIR = REPO_ROOT / "synthetic_data"
+
+
+def _extract_embedded_json(html_content: str) -> dict:
+    start_tag = '<script id="reconciliation-data" type="application/json">'
+    start_idx = html_content.index(start_tag) + len(start_tag)
+    end_idx = html_content.index("</script>", start_idx)
+    return json.loads(html_content[start_idx:end_idx].strip())
+
+
+class _ThemeSelectorParser(HTMLParser):
+    """Parses #themeSelector buttons, SVGs, visible text, and any descendant inline onclick."""
+
+    def __init__(self):
+        super().__init__()
+        self.in_selector = False
+        self.selector_depth = 0
+        self.current_btn = None
+        self.buttons = []
+        self.selector_non_btn_text = []
+        self.onclick_tags = []
+
+    def handle_starttag(self, tag, attrs):
+        attr_map = dict(attrs)
+        if tag == "div" and attr_map.get("id") == "themeSelector":
+            self.in_selector = True
+            self.selector_depth = 1
+            if "onclick" in attr_map:
+                self.onclick_tags.append(tag)
+            return
+        if not self.in_selector:
+            return
+        if "onclick" in attr_map:
+            self.onclick_tags.append(tag)
+        if tag == "div":
+            self.selector_depth += 1
+        elif tag == "button":
+            self.current_btn = {
+                "attrs": attr_map,
+                "text": [],
+                "svg_count": 0,
+            }
+            self.buttons.append(self.current_btn)
+        elif tag == "svg" and self.current_btn is not None:
+            self.current_btn["svg_count"] += 1
+
+    def handle_endtag(self, tag):
+        if not self.in_selector:
+            return
+        if tag == "button" and self.current_btn is not None:
+            self.current_btn = None
+        elif tag == "div":
+            self.selector_depth -= 1
+            if self.selector_depth == 0:
+                self.in_selector = False
+
+    def handle_data(self, data):
+        if not self.in_selector:
+            return
+        if self.current_btn is not None:
+            self.current_btn["text"].append(data)
+        else:
+            self.selector_non_btn_text.append(data)
 
 
 class TestCanvasAndKnowledgeGraph(unittest.TestCase):
@@ -151,12 +215,7 @@ class TestCanvasAndKnowledgeGraph(unittest.TestCase):
         self.assertIn("view: clinical_quality_scores", html_content)
 
         # Validate embedded JSON is parseable
-        start_tag = '<script id="reconciliation-data" type="application/json">'
-        end_tag = "</script>"
-        start_idx = html_content.index(start_tag) + len(start_tag)
-        end_idx = html_content.index(end_tag, start_idx)
-        raw_json = html_content[start_idx:end_idx].strip()
-        parsed_data = json.loads(raw_json)
+        parsed_data = _extract_embedded_json(html_content)
 
         self.assertIn("report", parsed_data)
         self.assertIn("graph", parsed_data)
@@ -191,10 +250,7 @@ class TestCanvasAndKnowledgeGraph(unittest.TestCase):
         self.assertIn("function escapeHtml(", html_content)
 
         # Embedded JSON island must still decode cleanly to exact original strings
-        start_tag = '<script id="reconciliation-data" type="application/json">'
-        start_idx = html_content.index(start_tag) + len(start_tag)
-        end_idx = html_content.index("</script>", start_idx)
-        parsed = json.loads(html_content[start_idx:end_idx].strip())
+        parsed = _extract_embedded_json(html_content)
         self.assertEqual(parsed["report"]["plan_name"], evil_plan)
         self.assertEqual(parsed["report"]["provider_scores"][0]["provider_name"], evil_hosp)
         self.assertEqual(parsed["report"]["provider_scores"][0]["provider_id"], evil_id)
@@ -225,6 +281,46 @@ class TestCanvasAndKnowledgeGraph(unittest.TestCase):
             graph_dict = json.loads(graph_file.read_text(encoding="utf-8"))
             self.assertIn("nodes", graph_dict)
             self.assertIn("edges", graph_dict)
+
+    def test_canvas_dashboard_icon_only_theme_selector_and_dark_mode(self):
+        report, rubric, uscdi = self._build_sample_report()
+        html_content = CanvasDashboardGenerator(report, rubric, uscdi).generate_html()
+
+        for label, doc in (
+            ("generated", html_content),
+            ("committed", (REPO_ROOT / "output_scorecards" / "scorecard_plan-alpha_2026_01.html").read_text(encoding="utf-8")),
+        ):
+            with self.subTest(dashboard=label):
+                self.assertIn(':root[data-theme="dark"]', doc)
+                # Guard against unscoped [data-theme="dark"] CSS rules matching the theme toggle buttons.
+                self.assertIsNone(re.search(r'(?<!:root)(?<!html)\[data-theme="(?:dark|light)"\]', doc))
+                self.assertIn("prefers-color-scheme: dark", doc)
+                self.assertIn("localStorage.getItem('clinical-dashboard-theme')", doc)
+                self.assertIn("buildCytoscapeStyles", doc)
+
+                parser = _ThemeSelectorParser()
+                parser.feed(doc)
+
+                self.assertEqual(len(parser.buttons), 3)
+                self.assertEqual("".join(parser.selector_non_btn_text).strip(), "")
+                self.assertEqual(parser.onclick_tags, [])
+
+                expected = [
+                    ("themeBtnLight", "light", "Light theme"),
+                    ("themeBtnDark", "dark", "Dark theme"),
+                    ("themeBtnSystem", "system", "System theme"),
+                ]
+                for btn, (btn_id, theme_val, aria_label) in zip(parser.buttons, expected):
+                    attrs = btn["attrs"]
+                    self.assertEqual(attrs.get("id"), btn_id)
+                    self.assertEqual(attrs.get("type"), "button")
+                    self.assertEqual(attrs.get("data-theme"), theme_val)
+                    self.assertEqual(attrs.get("title"), aria_label)
+                    self.assertEqual(attrs.get("aria-label"), aria_label)
+                    self.assertEqual(attrs.get("aria-pressed"), "false")
+                    self.assertNotIn("onclick", attrs)
+                    self.assertEqual(btn["svg_count"], 1)
+                    self.assertEqual("".join(btn["text"]).strip(), "")
 
 
 if __name__ == "__main__":

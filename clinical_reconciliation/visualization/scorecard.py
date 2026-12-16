@@ -17,18 +17,12 @@ from .canvas_dashboard import CanvasDashboardGenerator
 from .knowledge_graph import ClinicalKnowledgeGraphBuilder
 
 _INVALID_BASENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_MD_CELL_ESCAPE_TABLE = str.maketrans({"\\": "\\\\", "|": "\\|", "\n": " ", "\r": " "})
 
 
 def _escape_md_cell(value: Any) -> str:
     """Escapes Markdown table cell delimiters and flattens newlines."""
-    return (
-        str(value)
-        .replace("\\", "\\\\")
-        .replace("|", "\\|")
-        .replace("\r\n", " ")
-        .replace("\n", " ")
-        .replace("\r", " ")
-    )
+    return str(value).replace("\r\n", "\n").translate(_MD_CELL_ESCAPE_TABLE)
 
 
 def _validate_base_name(base_name: str) -> str:
@@ -137,11 +131,18 @@ class ScorecardGenerator:
             "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
         ])
         for fs in rep.field_scores:
-            lines.append(
-                f"| `{_escape_md_cell(fs.field_id)}` | {_escape_md_cell(fs.field_name)} | {_escape_md_cell(fs.domain.value)} | {fs.total_evaluated:,} | "
-                f"{fs.valid_count:,} | {fs.invalid_count:,} | {fs.missing_count:,} | "
-                f"**{fs.field_quality_percent}%** (Target: {fs.target_threshold}%) | {fs.status.value} |"
-            )
+            cells = [
+                f"`{_escape_md_cell(fs.field_id)}`",
+                _escape_md_cell(fs.field_name),
+                _escape_md_cell(fs.domain.value),
+                f"{fs.total_evaluated:,}",
+                f"{fs.valid_count:,}",
+                f"{fs.invalid_count:,}",
+                f"{fs.missing_count:,}",
+                f"**{fs.field_quality_percent}%** (Target: {fs.target_threshold}%)",
+                fs.status.value,
+            ]
+            lines.append("| " + " | ".join(cells) + " |")
         lines.append("")
 
         lines.extend([
@@ -151,10 +152,16 @@ class ScorecardGenerator:
         ])
         for provider in rep.provider_scores:
             top_issue = provider.non_compliant_reasons[0] if provider.non_compliant_reasons else "All thresholds met"
-            lines.append(
-                f"| **{_escape_md_cell(provider.provider_name)}** | {_escape_md_cell(provider.ehr_system)} | {provider.hl7_disposition_score}% | "
-                f"{provider.ccda_rxnorm_score}% | **{provider.combined_p4p_score}%** | {provider.status.value} | {_escape_md_cell(top_issue)} |"
-            )
+            cells = [
+                f"**{_escape_md_cell(provider.provider_name)}**",
+                _escape_md_cell(provider.ehr_system),
+                f"{provider.hl7_disposition_score}%",
+                f"{provider.ccda_rxnorm_score}%",
+                f"**{provider.combined_p4p_score}%**",
+                provider.status.value,
+                _escape_md_cell(top_issue),
+            ]
+            lines.append("| " + " | ".join(cells) + " |")
         lines.append("")
 
         return "\n".join(lines)
@@ -185,16 +192,18 @@ class ScorecardGenerator:
             if target.resolve().parent != resolved_dir:
                 raise ValueError(f"Refusing to write outside output_dir: {target}")
 
-        # Build the knowledge graph once and share it between JSON export and Canvas HTML.
+        # Build the knowledge graph and serialized report dict once and share them across exports.
+        report_dict = self.to_dict()
         graph = ClinicalKnowledgeGraphBuilder.build_graph(self.report, self.rubric, self.uscdi_spec)
         canvas = CanvasDashboardGenerator(
             report=self.report,
             rubric=self.rubric,
             uscdi_spec=self.uscdi_spec,
             graph_data=graph,
+            report_dict=report_dict,
         )
 
-        json_file.write_text(self.to_json(), encoding="utf-8")
+        json_file.write_text(json.dumps(report_dict, indent=2), encoding="utf-8")
         graph_file.write_text(json.dumps(graph, indent=2), encoding="utf-8")
         with csv_file.open("w", encoding="utf-8", newline="") as f:
             f.write(self.to_csv())

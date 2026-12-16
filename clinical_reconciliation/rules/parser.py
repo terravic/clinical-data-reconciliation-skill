@@ -7,10 +7,11 @@ into standardized HealthPlanRubric and FieldValidationRule objects.
 import json
 import re
 from pathlib import Path
-from typing import Any, Callable, Dict, List, TypeVar, Union
+from typing import Any, Callable, Dict, List, Tuple, TypeVar, Union
 import yaml
 
 from .models import (
+    DEFAULT_OVERALL_PASS_THRESHOLD,
     DomainType,
     FieldValidationRule,
     HealthPlanRubric,
@@ -70,6 +71,83 @@ def _parse_bool(value: Any, field_name: str) -> bool:
     raise ValueError(f"Invalid boolean value for {field_name!r}: {value!r}")
 
 
+def _parse_field_rule(raw_rule: Any, idx: int) -> FieldValidationRule:
+    if not isinstance(raw_rule, dict):
+        raise ValueError(f"Expected field rule #{idx} to be a mapping/object, got {type(raw_rule).__name__}")
+
+    field_id_raw = raw_rule.get("field_id")
+    domain_str = raw_rule.get("domain", "hl7_discharge_disposition")
+    try:
+        domain = DomainType(domain_str)
+    except ValueError as exc:
+        raise ValueError(f"Unsupported rule domain {domain_str!r} in field {field_id_raw!r}") from exc
+
+    raw_allowed = _expect_list(raw_rule, "allowed_codes", f"in field {field_id_raw!r}")
+    allowed_codes = [str(c).strip() for c in raw_allowed]
+
+    raw_desc = _expect_dict(raw_rule, "code_descriptions", f"in field {field_id_raw!r}")
+    code_desc = {str(k): str(v) for k, v in raw_desc.items()}
+
+    weight = _get_number(raw_rule, "weight", 1.0, float)
+    if weight < 0:
+        raise ValueError(f"Rule weight must be non-negative in field {field_id_raw!r}: {weight}")
+
+    return FieldValidationRule(
+        field_id=str(field_id_raw or f"F_{idx}"),
+        field_name=str(raw_rule.get("field_name") or "Unnamed Field"),
+        domain=domain,
+        target_path=str(raw_rule.get("target_path") or ""),
+        standard_vocabulary=str(raw_rule.get("standard_vocabulary") or ""),
+        allowed_codes=allowed_codes,
+        code_descriptions=code_desc,
+        required=_parse_bool(raw_rule.get("required", True), "required"),
+        minimum_valid_percent=_get_number(raw_rule, "minimum_valid_percent", 90.0, float),
+        warning_valid_percent=_get_number(raw_rule, "warning_valid_percent", 80.0, float),
+        weight=weight,
+        description=str(raw_rule.get("description") or ""),
+    )
+
+
+def _parse_scoring_weights(
+    data: Dict[str, Any], field_rules: List[FieldValidationRule]
+) -> Dict[str, float]:
+    raw_weights = _expect_dict(data, "scoring_weights")
+    scoring_weights: Dict[str, float] = {}
+    for field_id, raw_weight in raw_weights.items():
+        weight_val = float(raw_weight)
+        if weight_val < 0:
+            raise ValueError(f"Scoring weight for {field_id!r} must be non-negative: {weight_val}")
+        scoring_weights[str(field_id)] = weight_val
+
+    if not scoring_weights and field_rules:
+        total_w = sum(rule.weight for rule in field_rules)
+        if total_w > 0:
+            return {rule.field_id: round(rule.weight / total_w, 4) for rule in field_rules}
+        return {rule.field_id: 0.0 for rule in field_rules}
+    return scoring_weights
+
+
+def _infer_legacy_domain(column_target: str, field_name: str) -> Tuple[DomainType, str, str]:
+    column_upper = column_target.upper()
+    field_upper = field_name.upper()
+    if "PV1" in column_upper or "DISPOSITION" in field_upper:
+        return DomainType.HL7_DISCHARGE_DISPOSITION, "PV1-36", "HL7 Table 0112"
+    if "MED" in column_upper or "RXNORM" in field_upper:
+        return DomainType.CCDA_MEDICATION_RXNORM, "Medications.MedicationActivity.Consumable.Code", f"RxNorm ({RXNORM_OID})"
+    # Unrecognized legacy columns default to HL7 disposition so the migrated rule remains scannable.
+    return DomainType.HL7_DISCHARGE_DISPOSITION, column_target, "Custom Vocabulary"
+
+
+def _extract_vba_match_codes(formula: str) -> List[str]:
+    """Extracts allowed codes strictly from a VBA MATCH(..., {...}) array literal."""
+    if "MATCH" not in formula.upper():
+        return []
+    array_match = _VBA_MATCH_ARRAY_RE.search(formula)
+    if not array_match:
+        return []
+    return _VBA_QUOTED_CODE_RE.findall(array_match.group(1))
+
+
 class RuleIngestionEngine:
     """Ingests and parses quality scoring rubrics from YAML, JSON, and legacy formats."""
 
@@ -95,85 +173,21 @@ class RuleIngestionEngine:
         if not isinstance(data, dict):
             raise ValueError(f"Expected rubric mapping/object, got {type(data).__name__}")
 
-        rubric_id = str(data.get("rubric_id") or "RUBRIC-UNKNOWN")
-        plan_id = str(data.get("plan_id") or "PLAN-UNKNOWN")
-        plan_name = str(data.get("plan_name") or "Unnamed Health Plan")
         raw_version = data.get("version")
-        version = str(raw_version) if raw_version is not None else "1.0"
-        effective_date = str(data.get("effective_date") or "2026-01-01")
-        uscdi_version = str(data.get("uscdi_version") or "v2")
-        overall_pass_threshold = _get_number(data, "overall_pass_threshold", 85.0, float)
-
         raw_rules = _expect_list(data, "field_rules")
-        field_rules: List[FieldValidationRule] = []
-
-        for idx, r in enumerate(raw_rules, 1):
-            if not isinstance(r, dict):
-                raise ValueError(f"Expected field rule #{idx} to be a mapping/object, got {type(r).__name__}")
-
-            field_id_raw = r.get("field_id")
-            domain_str = r.get("domain", "hl7_discharge_disposition")
-            if not isinstance(domain_str, str):
-                raise ValueError(f"Unsupported rule domain {domain_str!r} in field {field_id_raw!r}")
-            try:
-                domain = DomainType(domain_str)
-            except ValueError as exc:
-                raise ValueError(f"Unsupported rule domain {domain_str!r} in field {field_id_raw!r}") from exc
-
-            raw_allowed = _expect_list(r, "allowed_codes", f"in field {field_id_raw!r}")
-            allowed_codes = [str(c).strip() for c in raw_allowed]
-
-            raw_desc = _expect_dict(r, "code_descriptions", f"in field {field_id_raw!r}")
-            code_desc = {str(k): str(v) for k, v in raw_desc.items()}
-
-            weight = _get_number(r, "weight", 1.0, float)
-            if weight < 0:
-                raise ValueError(f"Rule weight must be non-negative in field {field_id_raw!r}: {weight}")
-
-            rule = FieldValidationRule(
-                field_id=str(field_id_raw or f"F_{len(field_rules) + 1}"),
-                field_name=str(r.get("field_name") or "Unnamed Field"),
-                domain=domain,
-                target_path=str(r.get("target_path") or ""),
-                standard_vocabulary=str(r.get("standard_vocabulary") or ""),
-                allowed_codes=allowed_codes,
-                code_descriptions=code_desc,
-                required=_parse_bool(r.get("required", True), "required"),
-                minimum_valid_percent=_get_number(r, "minimum_valid_percent", 90.0, float),
-                warning_valid_percent=_get_number(r, "warning_valid_percent", 80.0, float),
-                weight=weight,
-                description=str(r.get("description") or ""),
-            )
-            field_rules.append(rule)
-
-        raw_weights = _expect_dict(data, "scoring_weights")
-        scoring_weights: Dict[str, float] = {}
-        for k, v in raw_weights.items():
-            w_val = float(v)
-            if w_val < 0:
-                raise ValueError(f"Scoring weight for {k!r} must be non-negative: {w_val}")
-            scoring_weights[str(k)] = w_val
-
-        if not scoring_weights and field_rules:
-            total_w = sum(r.weight for r in field_rules)
-            if total_w > 0:
-                scoring_weights = {r.field_id: round(r.weight / total_w, 4) for r in field_rules}
-            else:
-                scoring_weights = {r.field_id: 0.0 for r in field_rules}
-
-        metadata = _expect_dict(data, "metadata")
+        field_rules = [_parse_field_rule(raw_rule, idx) for idx, raw_rule in enumerate(raw_rules, 1)]
 
         return HealthPlanRubric(
-            rubric_id=rubric_id,
-            plan_id=plan_id,
-            plan_name=plan_name,
-            version=version,
-            effective_date=effective_date,
-            uscdi_version=uscdi_version,
-            overall_pass_threshold=overall_pass_threshold,
+            rubric_id=str(data.get("rubric_id") or "RUBRIC-UNKNOWN"),
+            plan_id=str(data.get("plan_id") or "PLAN-UNKNOWN"),
+            plan_name=str(data.get("plan_name") or "Unnamed Health Plan"),
+            version=str(raw_version) if raw_version is not None else "1.0",
+            effective_date=str(data.get("effective_date") or "2026-01-01"),
+            uscdi_version=str(data.get("uscdi_version") or "v2"),
+            overall_pass_threshold=_get_number(data, "overall_pass_threshold", DEFAULT_OVERALL_PASS_THRESHOLD, float),
             field_rules=field_rules,
-            scoring_weights=scoring_weights,
-            metadata=metadata,
+            scoring_weights=_parse_scoring_weights(data, field_rules),
+            metadata=_expect_dict(data, "metadata"),
         )
 
     @classmethod
@@ -216,36 +230,18 @@ class RuleIngestionEngine:
         raw_rules = _expect_list(data, "legacy_rules")
         field_rules: List[FieldValidationRule] = []
 
-        for idx, lr in enumerate(raw_rules, 1):
-            if not isinstance(lr, dict):
-                raise ValueError(f"Expected legacy rule #{idx} to be a mapping, got {type(lr).__name__}")
+        for idx, legacy_rule in enumerate(raw_rules, 1):
+            if not isinstance(legacy_rule, dict):
+                raise ValueError(f"Expected legacy rule #{idx} to be a mapping, got {type(legacy_rule).__name__}")
 
-            formula = str(lr.get("vba_formula") or "")
-            column_target = str(lr.get("target_column") or "")
-            field_name = str(lr.get("field_name") or column_target)
+            formula = str(legacy_rule.get("vba_formula") or "")
+            column_target = str(legacy_rule.get("target_column") or "")
+            field_name = str(legacy_rule.get("field_name") or column_target)
+            domain, target_path, std_vocab = _infer_legacy_domain(column_target, field_name)
 
-            column_upper = column_target.upper()
-            field_upper = field_name.upper()
-            if "PV1" in column_upper or "DISPOSITION" in field_upper:
-                domain = DomainType.HL7_DISCHARGE_DISPOSITION
-                target_path = "PV1-36"
-                std_vocab = "HL7 Table 0112"
-            elif "MED" in column_upper or "RXNORM" in field_upper:
-                domain = DomainType.CCDA_MEDICATION_RXNORM
-                target_path = "Medications.MedicationActivity.Consumable.Code"
-                std_vocab = f"RxNorm ({RXNORM_OID})"
-            else:
-                domain = DomainType.HL7_DISCHARGE_DISPOSITION
-                target_path = column_target
-                std_vocab = "Custom Vocabulary"
-
-            allowed_codes = list(_expect_list(lr, "approved_code_list", f"in legacy rule #{idx}"))
-
-            # Extract allowed codes strictly from the MATCH(..., {...}) array literal
-            if not allowed_codes and "MATCH" in formula.upper():
-                array_match = _VBA_MATCH_ARRAY_RE.search(formula)
-                if array_match:
-                    allowed_codes = _VBA_QUOTED_CODE_RE.findall(array_match.group(1))
+            allowed_codes = _expect_list(legacy_rule, "approved_code_list", f"in legacy rule #{idx}")
+            if not allowed_codes:
+                allowed_codes = _extract_vba_match_codes(formula)
 
             field_rules.append(
                 FieldValidationRule(
@@ -256,9 +252,9 @@ class RuleIngestionEngine:
                     standard_vocabulary=std_vocab,
                     allowed_codes=[str(c).strip() for c in allowed_codes],
                     required=True,
-                    minimum_valid_percent=_get_number(lr, "pass_threshold_percent", 90.0, float),
-                    warning_valid_percent=_get_number(lr, "warning_valid_percent", 80.0, float),
-                    weight=_get_number(lr, "weight", 1.0, float),
+                    minimum_valid_percent=_get_number(legacy_rule, "pass_threshold_percent", 90.0, float),
+                    warning_valid_percent=_get_number(legacy_rule, "warning_valid_percent", 80.0, float),
+                    weight=_get_number(legacy_rule, "weight", 1.0, float),
                     description=f"Migrated from VBA formula: {formula}",
                 )
             )
@@ -270,7 +266,7 @@ class RuleIngestionEngine:
             version="1.0-MIGRATED",
             effective_date="2026-01-01",
             uscdi_version="v2",
-            overall_pass_threshold=_get_number(data, "overall_pass_threshold", 85.0, float),
+            overall_pass_threshold=_get_number(data, "overall_pass_threshold", DEFAULT_OVERALL_PASS_THRESHOLD, float),
             field_rules=field_rules,
             metadata={"legacy_macro_source": macro_name},
         )

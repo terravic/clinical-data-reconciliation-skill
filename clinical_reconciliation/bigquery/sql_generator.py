@@ -5,7 +5,8 @@ validating HL7v2 and C-CDA data quality, calculating P4P scores, and diagnosing 
 """
 
 import re
-from typing import Optional, Sequence
+from typing import Optional, Sequence, Tuple
+from ..engine._common import NULL_SENTINELS
 from ..engine.ccda_evaluator import PROPRIETARY_CODE_PATTERN, RXCUI_PATTERN, RXNORM_NAMES
 from ..rules.models import DEFAULT_WARNING_MARGIN, DomainType, HealthPlanRubric
 
@@ -13,6 +14,8 @@ _BQ_PROJECT_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$")
 _BQ_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,1023}$")
 _BQ_LABEL_RE = re.compile(r"[^a-z0-9_]+")
 _PERIOD_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+_SQL_STR_ESCAPE_TABLE = str.maketrans({"\\": "\\\\", "'": "\\'", "\r": "\\r", "\n": "\\n"})
+_DOUBLE_QUOTE_ESCAPE_TABLE = str.maketrans({"\\": "\\\\", '"': '\\"', "\r": " ", "\n": " "})
 
 DEFAULT_HL7_ALLOWED_CODES = ("01", "02", "03", "06", "20")
 
@@ -36,23 +39,12 @@ def validate_transaction_month(transaction_month: str) -> str:
 
 
 def escape_sql_string(value: str) -> str:
-    return (
-        str(value)
-        .replace("\\", "\\\\")
-        .replace("'", "\\'")
-        .replace("\r", "\\r")
-        .replace("\n", "\\n")
-    )
+    return str(value).translate(_SQL_STR_ESCAPE_TABLE)
 
 
 def escape_double_quoted(value: str) -> str:
-    return (
-        str(value)
-        .replace("\\", "\\\\")
-        .replace('"', '\\"')
-        .replace("\r", " ")
-        .replace("\n", " ")
-    )
+    """Escapes double quotes and flattens newlines for single-line BigQuery OPTIONS descriptions."""
+    return str(value).translate(_DOUBLE_QUOTE_ESCAPE_TABLE)
 
 
 def sanitize_comment(value: str) -> str:
@@ -81,6 +73,27 @@ def resolve_gold_view_name(
     return f"v_gold_clinical_quality_scores_{sanitized_plan}_current"
 
 
+_SQL_NULL_SENTINELS = (
+    "(" + ", ".join(f"'{escape_sql_string(s)}'" for s in ("", *sorted(NULL_SENTINELS))) + ")"
+)
+
+
+def _month_range_filter(date_col: str, transaction_month: str) -> str:
+    """Builds a partition-prunable half-open monthly DATE filter (avoids FORMAT_DATE full scans)."""
+    return (
+        f"DATE({date_col}) >= DATE '{transaction_month}-01' "
+        f"AND DATE({date_col}) < DATE_ADD(DATE '{transaction_month}-01', INTERVAL 1 MONTH)"
+    )
+
+
+def _rubric_comment_fields(rubric: HealthPlanRubric) -> Tuple[str, str, str]:
+    return (
+        sanitize_comment(rubric.plan_name),
+        sanitize_comment(rubric.rubric_id),
+        sanitize_comment(rubric.version),
+    )
+
+
 def _compliance_status_case(score_col: str, pass_pct: float, warn_pct: float, alias: str) -> str:
     return (
         "CASE\n"
@@ -98,7 +111,7 @@ def _hl7_valid_predicate(allowed_codes: Sequence[str]) -> str:
     allowed_sql_list = ", ".join(f"'{escape_sql_string(c)}'" for c in normalized)
     return (
         "discharge_disposition_code IS NOT NULL "
-        "AND TRIM(UPPER(discharge_disposition_code)) NOT IN ('', 'NULL', 'NONE') "
+        f"AND TRIM(UPPER(discharge_disposition_code)) NOT IN {_SQL_NULL_SENTINELS} "
         f"AND TRIM(UPPER(discharge_disposition_code)) IN ({allowed_sql_list})"
     )
 
@@ -119,7 +132,7 @@ def _ccda_oid_system_predicate() -> str:
 def _ccda_valid_rxnorm_predicate() -> str:
     return (
         "medication_code IS NOT NULL "
-        "AND TRIM(UPPER(medication_code)) NOT IN ('', 'NULL', 'NONE') "
+        f"AND TRIM(UPPER(medication_code)) NOT IN {_SQL_NULL_SENTINELS} "
         f"AND NOT REGEXP_CONTAINS(TRIM(UPPER(medication_code)), r'{PROPRIETARY_CODE_PATTERN}') "
         f"AND ({_ccda_oid_system_predicate()}) "
         f"AND REGEXP_CONTAINS(TRIM(medication_code), r'{RXCUI_PATTERN}')"
@@ -158,9 +171,8 @@ class BigQuerySQLGenerator:
         warn_pct = float(hl7_rule.warning_valid_percent) if hl7_rule is not None else 80.0
         status_case = _compliance_status_case("hl7_quality_percent", min_pct, warn_pct, "compliance_status")
 
-        plan_comment = sanitize_comment(rubric.plan_name)
-        rubric_id_comment = sanitize_comment(rubric.rubric_id)
-        version_comment = sanitize_comment(rubric.version)
+        plan_comment, rubric_id_comment, version_comment = _rubric_comment_fields(rubric)
+        date_filter = _month_range_filter("discharge_date", transaction_month)
 
         return f"""-- ============================================================================
 -- HL7v2 PV1-36 Discharge Disposition Quality Evaluation Query
@@ -179,14 +191,14 @@ WITH hl7_evaluated AS (
     discharge_date,
     TRIM(UPPER(COALESCE(discharge_disposition_code, ''))) AS raw_disp_code,
     CASE
-      WHEN discharge_disposition_code IS NULL OR TRIM(UPPER(discharge_disposition_code)) IN ('', 'NULL', 'NONE') THEN 'MISSING'
+      WHEN discharge_disposition_code IS NULL OR TRIM(UPPER(discharge_disposition_code)) IN {_SQL_NULL_SENTINELS} THEN 'MISSING'
       WHEN {valid_pred} THEN 'VALID'
       ELSE 'INVALID_CODE'
     END AS validation_status
   FROM
     `{self.project_id}.{self.dataset_silver}.{table_name}`
   WHERE
-    FORMAT_DATE('%Y-%m', DATE(discharge_date)) = '{transaction_month}'
+    {date_filter}
 ),
 
 hl7_scored AS (
@@ -241,10 +253,9 @@ ORDER BY
             "rxnorm_standardization_percent", min_pct, warn_pct, "compliance_status"
         )
 
-        plan_comment = sanitize_comment(rubric.plan_name)
-        rubric_id_comment = sanitize_comment(rubric.rubric_id)
-        version_comment = sanitize_comment(rubric.version)
+        plan_comment, rubric_id_comment, version_comment = _rubric_comment_fields(rubric)
         valid_rxnorm_pred = _ccda_valid_rxnorm_predicate()
+        date_filter = _month_range_filter("document_date", transaction_month)
 
         return f"""-- ============================================================================
 -- C-CDA Medication Activity Standard Terminology (RxNorm) Audit Query
@@ -265,7 +276,7 @@ WITH ccda_evaluated AS (
     medication_code_system_name,
     medication_display_name,
     CASE
-      WHEN medication_code IS NULL OR TRIM(UPPER(medication_code)) IN ('', 'NULL', 'NONE') THEN 'MISSING'
+      WHEN medication_code IS NULL OR TRIM(UPPER(medication_code)) IN {_SQL_NULL_SENTINELS} THEN 'MISSING'
       WHEN REGEXP_CONTAINS(TRIM(UPPER(medication_code)), r'{PROPRIETARY_CODE_PATTERN}') THEN 'LOCAL_PROPRIETARY'
       WHEN {valid_rxnorm_pred} THEN 'VALID_RXNORM'
       ELSE 'NON_RXNORM'
@@ -273,7 +284,7 @@ WITH ccda_evaluated AS (
   FROM
     `{self.project_id}.{self.dataset_silver}.{table_name}`
   WHERE
-    FORMAT_DATE('%Y-%m', DATE(document_date)) = '{transaction_month}'
+    {date_filter}
 ),
 
 ccda_scored AS (
@@ -340,11 +351,11 @@ ORDER BY
             "combined_p4p_score", pass_thresh, warn_thresh, "p4p_compliance_status"
         )
 
-        plan_comment = sanitize_comment(rubric.plan_name)
-        rubric_id_comment = sanitize_comment(rubric.rubric_id)
-        version_comment = sanitize_comment(rubric.version)
+        plan_comment, rubric_id_comment, version_comment = _rubric_comment_fields(rubric)
         escaped_rubric_id = escape_sql_string(rubric.rubric_id)
         escaped_version = escape_sql_string(rubric.version)
+        hl7_date_filter = _month_range_filter("discharge_date", transaction_month)
+        ccda_date_filter = _month_range_filter("document_date", transaction_month)
 
         return f"""-- ============================================================================
 -- Gold Tier Multi-Domain P4P Scoring & Compliance Summary
@@ -353,18 +364,44 @@ ORDER BY
 -- Pass Threshold: {pass_thresh}%
 -- ============================================================================
 
-WITH hl7_summary AS (
+WITH hl7_counts AS (
   SELECT
     facility_id,
     facility_name,
     ehr_vendor,
     COUNT(1) AS hl7_record_count,
-    COUNTIF({hl7_valid_pred}) AS hl7_valid_count,
-    COALESCE(ROUND(SAFE_DIVIDE(COUNTIF({hl7_valid_pred}) * 100.0, COUNT(1)), 2), 0.0) AS hl7_score
+    COUNTIF({hl7_valid_pred}) AS hl7_valid_count
   FROM
     `{self.project_id}.{self.dataset_silver}.{hl7_table}`
   WHERE
-    FORMAT_DATE('%Y-%m', DATE(discharge_date)) = '{transaction_month}'
+    {hl7_date_filter}
+  GROUP BY
+    facility_id, facility_name, ehr_vendor
+),
+
+hl7_summary AS (
+  SELECT
+    facility_id,
+    facility_name,
+    ehr_vendor,
+    hl7_record_count,
+    hl7_valid_count,
+    COALESCE(ROUND(SAFE_DIVIDE(hl7_valid_count * 100.0, hl7_record_count), 2), 0.0) AS hl7_score
+  FROM
+    hl7_counts
+),
+
+ccda_counts AS (
+  SELECT
+    facility_id,
+    facility_name,
+    ehr_vendor,
+    COUNT(1) AS ccda_record_count,
+    COUNTIF({ccda_valid_pred}) AS ccda_valid_count
+  FROM
+    `{self.project_id}.{self.dataset_silver}.{ccda_table}`
+  WHERE
+    {ccda_date_filter}
   GROUP BY
     facility_id, facility_name, ehr_vendor
 ),
@@ -374,15 +411,11 @@ ccda_summary AS (
     facility_id,
     facility_name,
     ehr_vendor,
-    COUNT(1) AS ccda_record_count,
-    COUNTIF({ccda_valid_pred}) AS ccda_valid_count,
-    COALESCE(ROUND(SAFE_DIVIDE(COUNTIF({ccda_valid_pred}) * 100.0, COUNT(1)), 2), 0.0) AS ccda_score
+    ccda_record_count,
+    ccda_valid_count,
+    COALESCE(ROUND(SAFE_DIVIDE(ccda_valid_count * 100.0, ccda_record_count), 2), 0.0) AS ccda_score
   FROM
-    `{self.project_id}.{self.dataset_silver}.{ccda_table}`
-  WHERE
-    FORMAT_DATE('%Y-%m', DATE(document_date)) = '{transaction_month}'
-  GROUP BY
-    facility_id, facility_name, ehr_vendor
+    ccda_counts
 ),
 
 combined_scores AS (

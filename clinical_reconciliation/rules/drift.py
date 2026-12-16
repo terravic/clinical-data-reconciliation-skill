@@ -4,10 +4,12 @@ Detects regulatory drift (USCDI v2 vs v3), health plan rubric modifications,
 and flags non-compliant hospital/provider sources sending unmapped or invalid data.
 """
 
+import math
 import re
 from typing import Any, Dict, List, Tuple
 from .models import (
     ComplianceStatus,
+    DEFAULT_OVERALL_PASS_THRESHOLD,
     DomainType,
     DriftAlert,
     DriftSeverity,
@@ -20,12 +22,13 @@ from .models import (
 )
 
 _VERSION_NUM_RE = re.compile(r"\d+")
+_WEIGHT_ABS_TOL = 1e-9
+_URGENT_REMEDIATION_THRESHOLD = 75.0
 
 
 def _parse_version_tuple(version: str) -> Tuple[int, ...]:
     """Extracts numeric version components (e.g., 'v3.1' -> (3, 1)) for ordering."""
-    cleaned = version.strip().lower().lstrip("v")
-    return tuple(int(p) for p in _VERSION_NUM_RE.findall(cleaned))
+    return tuple(int(p) for p in _VERSION_NUM_RE.findall(version))
 
 
 def _is_rubric_behind_spec(rubric_ver: str, spec_ver: str) -> bool:
@@ -34,8 +37,9 @@ def _is_rubric_behind_spec(rubric_ver: str, spec_ver: str) -> bool:
         return False
     rubric_tuple = _parse_version_tuple(rubric_ver)
     spec_tuple = _parse_version_tuple(spec_ver)
-    # Only flag a compliance gap when the rubric lags the federal spec (or versions cannot be ordered).
-    return not (rubric_tuple and spec_tuple and rubric_tuple > spec_tuple)
+    if rubric_tuple and spec_tuple and rubric_tuple > spec_tuple:
+        return False
+    return True
 
 
 def _compare_field_rule(
@@ -87,7 +91,9 @@ def _compare_field_rule(
 
     old_eff_w = old_rubric.get_effective_weight(old_rule)
     new_eff_w = new_rubric.get_effective_weight(new_rule)
-    if abs(old_eff_w - new_eff_w) > 1e-9 or abs(old_rule.weight - new_rule.weight) > 1e-9:
+    if not math.isclose(old_eff_w, new_eff_w, rel_tol=0.0, abs_tol=_WEIGHT_ABS_TOL) or not math.isclose(
+        old_rule.weight, new_rule.weight, rel_tol=0.0, abs_tol=_WEIGHT_ABS_TOL
+    ):
         alerts.append(
             DriftAlert(
                 drift_type=DriftType.WEIGHTING_ADJUSTED,
@@ -259,24 +265,31 @@ class DriftDetector:
 
     @classmethod
     def flag_non_compliant_sources(
-        cls, provider_scores: List[ProviderScore], overall_threshold: float = 85.0
+        cls,
+        provider_scores: List[ProviderScore],
+        overall_threshold: float = DEFAULT_OVERALL_PASS_THRESHOLD,
     ) -> List[Dict[str, Any]]:
         """Identifies hospitals, clinics, or EHR vendors failing quality standards."""
         flagged_sources: List[Dict[str, Any]] = []
 
-        for p in provider_scores:
-            if p.combined_p4p_score < overall_threshold or p.status in (ComplianceStatus.FAIL, ComplianceStatus.WARNING):
+        for provider in provider_scores:
+            if provider.combined_p4p_score < overall_threshold or provider.status in (
+                ComplianceStatus.FAIL,
+                ComplianceStatus.WARNING,
+            ):
                 flagged_sources.append({
-                    "provider_id": p.provider_id,
-                    "provider_name": p.provider_name,
-                    "facility_type": p.facility_type,
-                    "ehr_system": p.ehr_system,
-                    "total_records": p.total_records,
-                    "combined_score": p.combined_p4p_score,
-                    "status": p.status.value,
-                    "reasons": p.non_compliant_reasons,
-                    "non_standard_codes": p.non_standard_codes_detected[:10],
-                    "remediation_priority": "URGENT" if p.combined_p4p_score < 75.0 else "MODERATE",
+                    "provider_id": provider.provider_id,
+                    "provider_name": provider.provider_name,
+                    "facility_type": provider.facility_type,
+                    "ehr_system": provider.ehr_system,
+                    "total_records": provider.total_records,
+                    "combined_score": provider.combined_p4p_score,
+                    "status": provider.status.value,
+                    "reasons": provider.non_compliant_reasons,
+                    "non_standard_codes": provider.non_standard_codes_detected[:10],
+                    "remediation_priority": (
+                        "URGENT" if provider.combined_p4p_score < _URGENT_REMEDIATION_THRESHOLD else "MODERATE"
+                    ),
                 })
 
         return sorted(flagged_sources, key=lambda x: x["combined_score"])

@@ -16,9 +16,10 @@ from ._common import (
     MISSING_CODE_LABEL,
     NULL_SENTINELS,
     empty_field_score,
-    first_non_empty as _first_non_empty,
     first_present,
     get_or_init_provider_stat,
+    percent,
+    top_non_missing_codes,
 )
 
 _HL7_DISP_KEYS = ("discharge_disposition_code", "PV1_36", "discharge_disposition")
@@ -72,7 +73,7 @@ class HL7DispositionEvaluator:
                 invalid_dist[code_str] += 1
                 stats["invalid_codes"][code_str] += 1
 
-        quality_pct = round((valid_count / total_evaluated) * 100.0, 2)
+        quality_pct = percent(valid_count, total_evaluated)
         status = ComplianceStatus.from_score(
             quality_pct, rule.minimum_valid_percent, rule.warning_valid_percent
         )
@@ -83,9 +84,7 @@ class HL7DispositionEvaluator:
                 f"{missing_count} records ({round(missing_count / total_evaluated * 100, 1)}%) missing discharge disposition in PV1-36."
             )
         if invalid_count > 0:
-            top_invalid = [
-                (c, n) for c, n in invalid_dist.most_common(6) if c != MISSING_CODE_LABEL
-            ][:5]
+            top_invalid = top_non_missing_codes(invalid_dist)
             invalid_summary = ", ".join(f"'{c}' ({n}x)" for c, n in top_invalid)
             remediation_notes.append(
                 f"Encountered unapproved or legacy code values: {invalid_summary}. Allowed codes: {sorted(allowed_codes_set)}"

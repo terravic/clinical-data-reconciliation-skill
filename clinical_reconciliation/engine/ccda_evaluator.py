@@ -21,13 +21,16 @@ from ._common import (
     first_non_empty,
     first_present,
     get_or_init_provider_stat,
+    percent,
+    top_non_missing_codes,
 )
 
 RXNORM_NAMES = frozenset({"RXNORM", "RX-NORM", RXNORM_OID, f"URN:OID:{RXNORM_OID}"})
 PROPRIETARY_CODE_PATTERN = r"(LOCAL|CUSTOM|INTERNAL|HOSP|EPIC_|CERNER_|MED_CATALOG)"
 RXCUI_PATTERN = r"^[1-9][0-9]{0,7}$"
 _PROPRIETARY_CODE_RE = re.compile(PROPRIETARY_CODE_PATTERN, re.IGNORECASE)
-_RXCUI_RE = re.compile(RXCUI_PATTERN, re.ASCII)
+_REASON_MISSING_CODE = "MISSING_MEDICATION_CODE"
+_MAX_UNMAPPED_EXAMPLES = 5
 
 _CCDA_CODE_KEYS = ("medication_code", "code", "rxcui")
 _CCDA_OID_KEYS = ("medication_code_system_oid", "code_system_oid", "code_system")
@@ -50,25 +53,37 @@ class CCDAMedicationEvaluator:
         Returns (is_valid, reason).
         """
         code_str = str(code).strip() if code is not None else ""
+        if not code_str:
+            return False, _REASON_MISSING_CODE
+
+        # Fast-path positive ASCII 1-8 digit RxCUIs via C string methods (equivalent to
+        # ^[1-9][0-9]{0,7}$ with re.ASCII); valid RxCUIs cannot match NULL_SENTINELS or
+        # proprietary tokens.
+        is_rxcui = (
+            len(code_str) <= 8
+            and code_str[0] != "0"
+            and code_str.isascii()
+            and code_str.isdigit()
+        )
+        if not is_rxcui:
+            if code_str.upper() in NULL_SENTINELS:
+                return False, _REASON_MISSING_CODE
+            if _PROPRIETARY_CODE_RE.search(code_str):
+                return False, f"LOCAL_PROPRIETARY_CODE ({code_str})"
+
+        # Explicit OID is authoritative: never allow a conflicting name to override a non-RxNorm OID,
+        # and skip normalizing code_system_name when OID is present.
         oid_str = str(code_system_oid).strip().upper() if code_system_oid is not None else ""
-        name_str = str(code_system_name).strip().upper() if code_system_name is not None else ""
-
-        if not code_str or code_str.upper() in NULL_SENTINELS:
-            return False, "MISSING_MEDICATION_CODE"
-
-        if _PROPRIETARY_CODE_RE.search(code_str):
-            return False, f"LOCAL_PROPRIETARY_CODE ({code_str})"
-
-        # Explicit OID is authoritative: never allow a conflicting name to override a non-RxNorm OID.
+        name_str = ""
         if oid_str:
             if oid_str not in RXNORM_NAMES:
                 return False, f"NON_RXNORM_CODE_SYSTEM ({oid_str})"
-        elif name_str:
-            if name_str not in RXNORM_NAMES and "RXNORM" not in name_str:
+        elif code_system_name is not None:
+            name_str = str(code_system_name).strip().upper()
+            if name_str and name_str not in RXNORM_NAMES and "RXNORM" not in name_str:
                 return False, f"NON_RXNORM_CODE_SYSTEM ({name_str})"
 
-        # RxNorm RxCUI is strictly positive ASCII numeric (1-8 digits)
-        if not _RXCUI_RE.fullmatch(code_str):
+        if not is_rxcui:
             return False, f"INVALID_RXCUI_FORMAT ({code_str})"
 
         if not oid_str and not name_str:
@@ -110,7 +125,7 @@ class CCDAMedicationEvaluator:
             if is_valid:
                 valid_count += 1
                 stats["valid"] += 1
-            elif reason == "MISSING_MEDICATION_CODE":
+            elif reason == _REASON_MISSING_CODE:
                 missing_count += 1
                 stats["missing"] += 1
                 invalid_dist[MISSING_CODE_LABEL] += 1
@@ -123,21 +138,19 @@ class CCDAMedicationEvaluator:
                 code_label = f"{code_str} ({display_name})"
                 invalid_dist[code_label] += 1
                 stats["invalid_codes"][code_label] += 1
-                if len(stats["unmapped_examples"]) < 5:
-                    example_entry = f"{code_str}: {display_name} [{reason}]"
-                    if example_entry not in stats["unmapped_examples"]:
-                        stats["unmapped_examples"].append(example_entry)
+                examples = stats["unmapped_examples"]
+                example_entry = f"{code_str}: {display_name} [{reason}]"
+                if len(examples) < _MAX_UNMAPPED_EXAMPLES and example_entry not in examples:
+                    examples.append(example_entry)
 
-        quality_pct = round((valid_count / total_evaluated) * 100.0, 2)
+        quality_pct = percent(valid_count, total_evaluated)
         status = ComplianceStatus.from_score(
             quality_pct, rule.minimum_valid_percent, rule.warning_valid_percent
         )
 
         remediation_notes = []
         if invalid_count > 0:
-            top_invalid = [
-                (c, n) for c, n in invalid_dist.most_common(6) if c != MISSING_CODE_LABEL
-            ][:5]
+            top_invalid = top_non_missing_codes(invalid_dist)
             remediation_notes.append(
                 f"Identified {invalid_count} non-RxNorm proprietary codes (e.g., {', '.join(c for c, _ in top_invalid)}). "
                 f"Hospital EHR interface engine must map local formulary codes to standard RxCUIs."

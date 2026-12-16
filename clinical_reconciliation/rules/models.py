@@ -4,12 +4,13 @@ Includes specifications for Health Plan Rubrics, USCDI standards,
 validation criteria, evaluation results, drift alerts, and provider scorecards.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
 RXNORM_OID = "2.16.840.1.113883.6.88"
+DEFAULT_OVERALL_PASS_THRESHOLD = 85.0
 DEFAULT_WARNING_MARGIN = 10.0
 
 
@@ -78,7 +79,7 @@ class HealthPlanRubric:
     version: str
     effective_date: str
     uscdi_version: str  # e.g., 'v2', 'v3'
-    overall_pass_threshold: float = 85.0  # Combined P4P score minimum for PASS
+    overall_pass_threshold: float = DEFAULT_OVERALL_PASS_THRESHOLD  # Combined P4P score minimum for PASS
     field_rules: List[FieldValidationRule] = field(default_factory=list)
     scoring_weights: Dict[str, float] = field(default_factory=dict)
     metadata: Dict[str, Any] = field(default_factory=dict)
@@ -100,6 +101,14 @@ class HealthPlanRubric:
         if self.scoring_weights and rule.field_id in self.scoring_weights:
             return float(self.scoring_weights[rule.field_id])
         return float(rule.weight)
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Serializes rubric to plain JSON/YAML-safe primitives (converting Enums to values)."""
+        payload = asdict(self)
+        for rule_dict in payload["field_rules"]:
+            if isinstance(rule_dict.get("domain"), Enum):
+                rule_dict["domain"] = rule_dict["domain"].value
+        return payload
 
 
 @dataclass

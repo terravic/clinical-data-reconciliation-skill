@@ -8,7 +8,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 import yaml
 
 
@@ -32,36 +32,40 @@ class VersionMatrixManager:
 
     def __init__(self, storage_path: Optional[str] = None):
         self.storage_path = Path(storage_path) if storage_path else None
-        self.entries: List[VersionMatrixEntry] = []
+        self._entries_by_key: Dict[Tuple[str, str], VersionMatrixEntry] = {}
         if self.storage_path:
             self.load()
 
+    @property
+    def entries(self) -> List[VersionMatrixEntry]:
+        return list(self._entries_by_key.values())
+
+    @entries.setter
+    def entries(self, items: List[VersionMatrixEntry]) -> None:
+        self._entries_by_key = {(e.plan_id, e.transaction_month): e for e in items}
+
     def register_entry(self, entry: VersionMatrixEntry) -> None:
         """Adds or updates an entry for a given plan and transaction month."""
-        self.entries = [
-            e for e in self.entries
-            if not (e.plan_id == entry.plan_id and e.transaction_month == entry.transaction_month)
-        ]
-        self.entries.append(entry)
+        key = (entry.plan_id, entry.transaction_month)
+        # Pop before re-inserting so updated entries move to the end (matching list append order).
+        self._entries_by_key.pop(key, None)
+        self._entries_by_key[key] = entry
         if self.storage_path:
             self.save()
 
     def get_entry(self, plan_id: str, transaction_month: str) -> Optional[VersionMatrixEntry]:
         """Retrieves exact rubric specification active during a past transaction month."""
-        for e in self.entries:
-            if e.plan_id == plan_id and e.transaction_month == transaction_month:
-                return e
-        return None
+        return self._entries_by_key.get((plan_id, transaction_month))
 
     def list_entries(self, plan_id: Optional[str] = None) -> List[VersionMatrixEntry]:
         if plan_id:
-            return [e for e in self.entries if e.plan_id == plan_id]
-        return list(self.entries)
+            return [e for e in self._entries_by_key.values() if e.plan_id == plan_id]
+        return list(self._entries_by_key.values())
 
     def save(self) -> None:
         if not self.storage_path:
             return
-        data = [asdict(e) for e in self.entries]
+        data = [asdict(e) for e in self._entries_by_key.values()]
         self.storage_path.parent.mkdir(parents=True, exist_ok=True)
         if self.storage_path.suffix.lower() in (".yaml", ".yml"):
             self.storage_path.write_text(yaml.safe_dump(data), encoding="utf-8")

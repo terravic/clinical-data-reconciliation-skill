@@ -10,12 +10,13 @@ circular nodes, and semantic color-coding.
 from collections import Counter
 import hashlib
 import re
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 from ..rules.models import (
     ComplianceStatus,
     DomainType,
     DriftSeverity,
     HealthPlanRubric,
+    ProviderScore,
     RXNORM_OID,
     ReconciliationReport,
     USCDISpecification,
@@ -62,16 +63,52 @@ _DOMAIN_RULE_LABELS = {
     DomainType.LAB_RESULTS_LOINC: "LOINC Labs",
 }
 
+_NODE_TYPE_STANDARD = "standard"
+_NODE_TYPE_TERMINOLOGY = "terminology"
+_NODE_TYPE_RUBRIC = "rubric"
+_NODE_TYPE_RULE = "clinical_rule"
+_NODE_TYPE_EHR = "ehr_vendor"
+_NODE_TYPE_PROVIDER = "provider"
+_NODE_TYPE_VIOLATION = "violation"
+_NODE_TYPE_DRIFT = "drift"
+
+_CAT_STANDARD = "Federal Regulatory Standard"
+_CAT_TERMINOLOGY = "Standard Vocabulary"
+_CAT_RUBRIC = "Health Plan Quality Rubric"
+_CAT_RULE = "Clinical Quality Rule"
+_CAT_EHR = "EHR System Vendor"
+_CAT_PROVIDER = "Provider Facility"
+_CAT_VIOLATION = "Flagged Local Code Discrepancy"
+_CAT_DRIFT = "Regulatory & Rubric Drift"
+
 _NODE_CATEGORY_TYPES = (
-    ("Federal Standards", "standard"),
-    ("Standard Vocabularies", "terminology"),
-    ("Health Plan Rubrics", "rubric"),
-    ("Clinical Rules", "clinical_rule"),
-    ("EHR Vendors", "ehr_vendor"),
-    ("Provider Facilities", "provider"),
-    ("Flagged Codes / Violations", "violation"),
-    ("Drift Alerts", "drift"),
+    ("Federal Standards", _NODE_TYPE_STANDARD),
+    ("Standard Vocabularies", _NODE_TYPE_TERMINOLOGY),
+    ("Health Plan Rubrics", _NODE_TYPE_RUBRIC),
+    ("Clinical Rules", _NODE_TYPE_RULE),
+    ("EHR Vendors", _NODE_TYPE_EHR),
+    ("Provider Facilities", _NODE_TYPE_PROVIDER),
+    ("Flagged Codes / Violations", _NODE_TYPE_VIOLATION),
+    ("Drift Alerts", _NODE_TYPE_DRIFT),
 )
+
+GRAPH_CATEGORY_OPTIONS: Tuple[Tuple[str, str], ...] = (
+    (_CAT_STANDARD, "Federal Standards"),
+    (_CAT_TERMINOLOGY, "Standard Vocabularies"),
+    (_CAT_RUBRIC, "Health Plan Rubrics"),
+    (_CAT_RULE, "Clinical Rules"),
+    (_CAT_EHR, "EHR Vendors"),
+    (_CAT_PROVIDER, "Provider Facilities"),
+    (_CAT_VIOLATION, "Invalid Codes"),
+    (_CAT_DRIFT, "Drift Alerts"),
+)
+
+_VOC_RXNORM_ID = "voc_rxnorm"
+_VOC_UB04_ID = "voc_ub04_hl7_0112"
+_DOMAIN_VOCAB_TARGETS = {
+    DomainType.HL7_DISCHARGE_DISPOSITION: _VOC_UB04_ID,
+    DomainType.CCDA_MEDICATION_RXNORM: _VOC_RXNORM_ID,
+}
 
 
 def _slugify(text: str) -> str:
@@ -124,15 +161,105 @@ def _shorten_violation_code(code: str) -> str:
         return f"Code {val}" if val.isdigit() and len(val) <= 3 else val[:14]
 
     # Prefixed format: "C-CDA-Med: CERNER_RX_9918: ..."
-    parts = [p.strip() for p in code.split(":") if p.strip()]
-    for p in parts:
-        if any(keyword in p for keyword in ("C-CDA", "HL7", "Med", "Disp")):
+    for part in code.split(":"):
+        part = part.strip()
+        if not part or any(keyword in part for keyword in ("C-CDA", "HL7", "Med", "Disp")):
             continue
-        token = p.split()[0].strip("[]()")
+        token = part.split()[0].strip("[]()")
         if token:
             return token[:14]
 
     return code.split()[0][:14] if code else "ERR"
+
+
+def _classify_violation_domain(code: str) -> DomainType:
+    """Classifies a flagged code string to either C-CDA RxNorm or HL7 Disposition."""
+    code_lower = code.lower()
+    is_ccda = code_lower.startswith("c-cda") or (
+        not code_lower.startswith("hl7")
+        and any(kw in code_lower for kw in ("rx", "med", "cui", "local"))
+    )
+    return DomainType.CCDA_MEDICATION_RXNORM if is_ccda else DomainType.HL7_DISCHARGE_DISPOSITION
+
+
+def _provider_domain_score(provider: ProviderScore, domain: DomainType) -> float:
+    if domain == DomainType.HL7_DISCHARGE_DISPOSITION:
+        return provider.hl7_disposition_score
+    if domain == DomainType.CCDA_MEDICATION_RXNORM:
+        return provider.ccda_rxnorm_score
+    return provider.combined_p4p_score
+
+
+class _GraphAccumulator:
+    """Collects deduplicated nodes, edges, and category counts during graph assembly."""
+
+    def __init__(self) -> None:
+        self.nodes: List[Dict[str, Any]] = []
+        self.edges: List[Dict[str, Any]] = []
+        self._node_ids: Set[str] = set()
+        self._edge_ids: Set[str] = set()
+        self._type_counts: Counter = Counter()
+        self._relation_slugs: Dict[str, str] = {}
+
+    def add_node(
+        self,
+        node_id: str,
+        short_label: str,
+        full_title: str,
+        node_type: str,
+        category: str,
+        color: str,
+        size: int = 30,
+        **attrs: Any,
+    ) -> None:
+        if node_id in self._node_ids:
+            return
+        self._node_ids.add(node_id)
+        self._type_counts[node_type] += 1
+        self.nodes.append({
+            "id": node_id,
+            "label": short_label,
+            "full_title": full_title,
+            "type": node_type,
+            "category": category,
+            "color": color,
+            "size": size,
+            "shape": "ellipse",
+            **attrs,
+        })
+
+    def add_edge(self, source: str, target: str, relation: str, label: str = "", **attrs: Any) -> None:
+        rel_slug = self._relation_slugs.get(relation)
+        if rel_slug is None:
+            rel_slug = _slugify(relation)
+            self._relation_slugs[relation] = rel_slug
+        edge_id = f"e_{source}_{target}_{rel_slug}"
+        if source in self._node_ids and target in self._node_ids and edge_id not in self._edge_ids:
+            self._edge_ids.add(edge_id)
+            self.edges.append({
+                "id": edge_id,
+                "source": source,
+                "target": target,
+                "relation": relation,
+                "label": label,
+                **attrs,
+            })
+
+    def to_payload(self, report: ReconciliationReport) -> Dict[str, Any]:
+        return {
+            "nodes": self.nodes,
+            "edges": self.edges,
+            "summary_stats": {
+                "total_nodes": len(self.nodes),
+                "total_edges": len(self.edges),
+                "node_categories": {
+                    label: self._type_counts[node_type]
+                    for label, node_type in _NODE_CATEGORY_TYPES
+                },
+                "overall_status": report.overall_status.value,
+                "overall_score": report.overall_p4p_score,
+            },
+        }
 
 
 class ClinicalKnowledgeGraphBuilder:
@@ -151,122 +278,57 @@ class ClinicalKnowledgeGraphBuilder:
     COLOR_DRIFT = "#EA580C"          # Drift Alert (Red-Orange)
 
     @classmethod
-    def build_graph(
-        cls,
-        report: ReconciliationReport,
-        rubric: Optional[HealthPlanRubric] = None,
-        uscdi_spec: Optional[USCDISpecification] = None,
-    ) -> Dict[str, Any]:
-        """
-        Builds a comprehensive Knowledge Graph from a ReconciliationReport.
-        Returns a dict with 'nodes', 'edges', and 'summary_stats'.
-        """
-        nodes: List[Dict[str, Any]] = []
-        edges: List[Dict[str, Any]] = []
-        node_ids: Set[str] = set()
-        edge_ids: Set[str] = set()
-        type_counts: Counter = Counter()
-        relation_slugs: Dict[str, str] = {}
-        status_colors = {
-            ComplianceStatus.PASS: cls.COLOR_PASS,
-            ComplianceStatus.WARNING: cls.COLOR_WARN,
-            ComplianceStatus.FAIL: cls.COLOR_FAIL,
-        }
-
-        def add_node(
-            node_id: str,
-            short_label: str,
-            full_title: str,
-            node_type: str,
-            category: str,
-            color: str,
-            size: int = 30,
-            **attrs,
-        ):
-            if node_id not in node_ids:
-                node_ids.add(node_id)
-                type_counts[node_type] += 1
-                nodes.append({
-                    "id": node_id,
-                    "label": short_label,
-                    "full_title": full_title,
-                    "type": node_type,
-                    "category": category,
-                    "color": color,
-                    "size": size,
-                    "shape": "ellipse",
-                    **attrs,
-                })
-
-        def add_edge(source: str, target: str, relation: str, label: str = "", **attrs):
-            rel_slug = relation_slugs.get(relation)
-            if rel_slug is None:
-                rel_slug = _slugify(relation)
-                relation_slugs[relation] = rel_slug
-            edge_id = f"e_{source}_{target}_{rel_slug}"
-            if source in node_ids and target in node_ids and edge_id not in edge_ids:
-                edge_ids.add(edge_id)
-                edges.append({
-                    "id": edge_id,
-                    "source": source,
-                    "target": target,
-                    "relation": relation,
-                    "label": label,
-                    **attrs,
-                })
-
-        uscdi_ver = report.uscdi_version or "v3"
+    def _add_standard_nodes(cls, graph: _GraphAccumulator, uscdi_ver: str) -> str:
         std_uscdi_id = f"std_uscdi_{_slugify(uscdi_ver)}"
-        add_node(
+        graph.add_node(
             node_id=std_uscdi_id,
             short_label=f"USCDI {uscdi_ver.upper()}",
             full_title=f"ONC United States Core Data for Interoperability (USCDI {uscdi_ver.upper()})",
-            node_type="standard",
-            category="Federal Regulatory Standard",
+            node_type=_NODE_TYPE_STANDARD,
+            category=_CAT_STANDARD,
             color=cls.COLOR_STANDARD,
             size=36,
             version=uscdi_ver,
             description=f"Federal ONC USCDI {uscdi_ver.upper()} baseline specification for certified health IT interoperability.",
         )
-
-        voc_rxnorm_id = "voc_rxnorm"
-        add_node(
-            node_id=voc_rxnorm_id,
+        graph.add_node(
+            node_id=_VOC_RXNORM_ID,
             short_label="RxNorm",
             full_title=f"RxNorm Terminology (OID {RXNORM_OID})",
-            node_type="terminology",
-            category="Standard Vocabulary",
+            node_type=_NODE_TYPE_TERMINOLOGY,
+            category=_CAT_TERMINOLOGY,
             color=cls.COLOR_TERMINOLOGY,
             size=32,
             standard_type="Medication Concept Identifier (RxCUI)",
             oid=RXNORM_OID,
             description="Normalized naming system for generic and branded drugs (NLM / ONC standard).",
         )
-
-        voc_ub04_id = "voc_ub04_hl7_0112"
-        add_node(
-            node_id=voc_ub04_id,
+        graph.add_node(
+            node_id=_VOC_UB04_ID,
             short_label="UB-04 / Disp",
             full_title="HL7 Table 0112 / UB-04 Discharge Status Standards",
-            node_type="terminology",
-            category="Standard Vocabulary",
+            node_type=_NODE_TYPE_TERMINOLOGY,
+            category=_CAT_TERMINOLOGY,
             color=cls.COLOR_TERMINOLOGY,
             size=32,
             standard_type="Discharge Disposition",
             description="Uniform Billing (UB-04 FL 17) Patient Discharge Status and HL7 Table 0112 standard codes.",
         )
+        graph.add_edge(std_uscdi_id, _VOC_RXNORM_ID, "MANDATES_VOCABULARY", "mandates")
+        graph.add_edge(std_uscdi_id, _VOC_UB04_ID, "MANDATES_VOCABULARY", "mandates")
+        return std_uscdi_id
 
-        add_edge(std_uscdi_id, voc_rxnorm_id, "MANDATES_VOCABULARY", "mandates")
-        add_edge(std_uscdi_id, voc_ub04_id, "MANDATES_VOCABULARY", "mandates")
-
+    @classmethod
+    def _add_rubric_and_rule_nodes(
+        cls, graph: _GraphAccumulator, report: ReconciliationReport
+    ) -> Tuple[str, Dict[str, str], Dict[DomainType, str]]:
         rubric_node_id = f"rubric_{_slugify(report.rubric_id)}"
-        short_plan_lbl = _shorten_plan_name(report.plan_name, report.rubric_id)
-        add_node(
+        graph.add_node(
             node_id=rubric_node_id,
-            short_label=short_plan_lbl,
+            short_label=_shorten_plan_name(report.plan_name, report.rubric_id),
             full_title=f"{report.plan_name} ({report.rubric_id} v{report.rubric_version})",
-            node_type="rubric",
-            category="Health Plan Quality Rubric",
+            node_type=_NODE_TYPE_RUBRIC,
+            category=_CAT_RUBRIC,
             color=cls.COLOR_RUBRIC,
             size=38,
             rubric_id=report.rubric_id,
@@ -278,123 +340,125 @@ class ClinicalKnowledgeGraphBuilder:
 
         field_node_map: Dict[str, str] = {}
         domain_node_map: Dict[DomainType, str] = {}
-        for fs in report.field_scores:
-            field_id = f"rule_{_slugify(fs.field_id)}"
-            field_node_map[fs.field_id] = field_id
-            domain_node_map.setdefault(fs.domain, field_id)
-            short_rule_lbl = _shorten_rule_name(fs.field_id, fs.field_name, fs.domain)
-            add_node(
-                node_id=field_id,
-                short_label=short_rule_lbl,
-                full_title=f"{fs.field_name} ({fs.field_id})",
-                node_type="clinical_rule",
-                category="Clinical Quality Rule",
+        for field_score in report.field_scores:
+            rule_node_id = f"rule_{_slugify(field_score.field_id)}"
+            field_node_map[field_score.field_id] = rule_node_id
+            domain_node_map.setdefault(field_score.domain, rule_node_id)
+            graph.add_node(
+                node_id=rule_node_id,
+                short_label=_shorten_rule_name(
+                    field_score.field_id, field_score.field_name, field_score.domain
+                ),
+                full_title=f"{field_score.field_name} ({field_score.field_id})",
+                node_type=_NODE_TYPE_RULE,
+                category=_CAT_RULE,
                 color=cls.COLOR_RULE,
                 size=32,
-                field_id=fs.field_id,
-                domain=fs.domain.value,
-                quality_percent=fs.field_quality_percent,
-                target_threshold=fs.target_threshold,
-                status=fs.status.value,
-                valid_count=fs.valid_count,
-                invalid_count=fs.invalid_count,
-                missing_count=fs.missing_count,
-                total_evaluated=fs.total_evaluated,
-                remediation_notes=fs.remediation_notes,
+                field_id=field_score.field_id,
+                domain=field_score.domain.value,
+                quality_percent=field_score.field_quality_percent,
+                target_threshold=field_score.target_threshold,
+                status=field_score.status.value,
+                valid_count=field_score.valid_count,
+                invalid_count=field_score.invalid_count,
+                missing_count=field_score.missing_count,
+                total_evaluated=field_score.total_evaluated,
+                remediation_notes=field_score.remediation_notes,
             )
-            add_edge(rubric_node_id, field_id, "ENFORCES_RULE", "enforces")
+            graph.add_edge(rubric_node_id, rule_node_id, "ENFORCES_RULE", "enforces")
 
-            if fs.domain == DomainType.HL7_DISCHARGE_DISPOSITION:
-                add_edge(field_id, voc_ub04_id, "REQUIRES_TERMINOLOGY", "requires")
-            elif fs.domain == DomainType.CCDA_MEDICATION_RXNORM:
-                add_edge(field_id, voc_rxnorm_id, "REQUIRES_TERMINOLOGY", "requires")
+            vocab_target = _DOMAIN_VOCAB_TARGETS.get(field_score.domain)
+            if vocab_target:
+                graph.add_edge(rule_node_id, vocab_target, "REQUIRES_TERMINOLOGY", "requires")
 
+        return rubric_node_id, field_node_map, domain_node_map
+
+    @classmethod
+    def _add_provider_and_violation_nodes(
+        cls,
+        graph: _GraphAccumulator,
+        report: ReconciliationReport,
+        field_node_map: Dict[str, str],
+        domain_node_map: Dict[DomainType, str],
+    ) -> None:
         ehr_node_map: Dict[str, str] = {}
-        for ehr in sorted({p.ehr_system for p in report.provider_scores if p.ehr_system}):
+        for ehr in sorted({provider.ehr_system for provider in report.provider_scores if provider.ehr_system}):
             ehr_id = f"ehr_{_slugify(ehr)}"
             ehr_node_map[ehr] = ehr_id
-            add_node(
+            graph.add_node(
                 node_id=ehr_id,
                 short_label=_shorten_ehr_name(ehr),
                 full_title=f"EHR Vendor: {ehr}",
-                node_type="ehr_vendor",
-                category="EHR System Vendor",
+                node_type=_NODE_TYPE_EHR,
+                category=_CAT_EHR,
                 color=cls.COLOR_EHR,
                 size=30,
                 vendor_name=ehr,
             )
 
-        seen_invalid_codes: Set[str] = set()
-        for p in report.provider_scores:
-            prov_id = f"prov_{_slugify(p.provider_id)}"
-            prov_color = status_colors.get(p.status, cls.COLOR_FAIL)
-
-            add_node(
+        code_node_ids: Dict[str, str] = {}
+        for provider in report.provider_scores:
+            prov_id = f"prov_{_slugify(provider.provider_id)}"
+            graph.add_node(
                 node_id=prov_id,
-                short_label=_shorten_provider_name(p.provider_name),
-                full_title=f"{p.provider_name} (ID: {p.provider_id})",
-                node_type="provider",
-                category="Provider Facility",
-                color=prov_color,
+                short_label=_shorten_provider_name(provider.provider_name),
+                full_title=f"{provider.provider_name} (ID: {provider.provider_id})",
+                node_type=_NODE_TYPE_PROVIDER,
+                category=_CAT_PROVIDER,
+                color=STATUS_HEX_COLORS.get(provider.status, cls.COLOR_FAIL),
                 size=34,
-                provider_id=p.provider_id,
-                facility_type=p.facility_type,
-                ehr_system=p.ehr_system,
-                combined_p4p_score=p.combined_p4p_score,
-                hl7_disposition_score=p.hl7_disposition_score,
-                ccda_rxnorm_score=p.ccda_rxnorm_score,
-                total_records=p.total_records,
-                status=p.status.value,
-                non_compliant_reasons=p.non_compliant_reasons,
-                non_standard_codes=p.non_standard_codes_detected,
+                provider_id=provider.provider_id,
+                facility_type=provider.facility_type,
+                ehr_system=provider.ehr_system,
+                combined_p4p_score=provider.combined_p4p_score,
+                hl7_disposition_score=provider.hl7_disposition_score,
+                ccda_rxnorm_score=provider.ccda_rxnorm_score,
+                total_records=provider.total_records,
+                status=provider.status.value,
+                non_compliant_reasons=provider.non_compliant_reasons,
+                non_standard_codes=provider.non_standard_codes_detected,
             )
 
-            if p.ehr_system in ehr_node_map:
-                add_edge(prov_id, ehr_node_map[p.ehr_system], "USES_EHR", "uses")
+            if provider.ehr_system in ehr_node_map:
+                graph.add_edge(prov_id, ehr_node_map[provider.ehr_system], "USES_EHR", "uses")
 
-            for fs in report.field_scores:
-                rule_id = field_node_map.get(fs.field_id)
-                if not rule_id:
-                    continue
-                if fs.domain == DomainType.HL7_DISCHARGE_DISPOSITION:
-                    score_val = p.hl7_disposition_score
-                elif fs.domain == DomainType.CCDA_MEDICATION_RXNORM:
-                    score_val = p.ccda_rxnorm_score
-                else:
-                    score_val = p.combined_p4p_score
-                add_edge(prov_id, rule_id, "SCORED_ON", f"{int(score_val)}%")
+            for field_score in report.field_scores:
+                rule_id = field_node_map[field_score.field_id]
+                score_val = _provider_domain_score(provider, field_score.domain)
+                graph.add_edge(prov_id, rule_id, "SCORED_ON", f"{int(score_val)}%")
 
-            for code in p.non_standard_codes_detected:
-                code_node_id = f"code_{_slugify(code)}"
-                if code not in seen_invalid_codes:
-                    seen_invalid_codes.add(code)
-                    add_node(
+            for code in provider.non_standard_codes_detected:
+                code_node_id = code_node_ids.get(code)
+                if code_node_id is None:
+                    code_node_id = f"code_{_slugify(code)}"
+                    code_node_ids[code] = code_node_id
+                    graph.add_node(
                         node_id=code_node_id,
                         short_label=_shorten_violation_code(code),
                         full_title=f"Flagged Invalid Code: {code}",
-                        node_type="violation",
-                        category="Flagged Local Code Discrepancy",
+                        node_type=_NODE_TYPE_VIOLATION,
+                        category=_CAT_VIOLATION,
                         color=cls.COLOR_VIOLATION,
                         size=24,
                         code_value=code,
-                        source_provider=p.provider_name,
-                        ehr_vendor=p.ehr_system,
+                        source_provider=provider.provider_name,
+                        ehr_vendor=provider.ehr_system,
                     )
-                    code_lower = code.lower()
-                    is_ccda_code = code_lower.startswith("c-cda") or (
-                        not code_lower.startswith("hl7")
-                        and any(kw in code_lower for kw in ("rx", "med", "cui", "local"))
-                    )
-                    target_rule = (
-                        domain_node_map.get(DomainType.CCDA_MEDICATION_RXNORM)
-                        if is_ccda_code
-                        else domain_node_map.get(DomainType.HL7_DISCHARGE_DISPOSITION)
-                    )
+                    target_rule = domain_node_map.get(_classify_violation_domain(code))
                     if target_rule:
-                        add_edge(code_node_id, target_rule, "VIOLATES_RULE", "violates")
+                        graph.add_edge(code_node_id, target_rule, "VIOLATES_RULE", "violates")
 
-                add_edge(prov_id, code_node_id, "EMITTED_CODE", "emitted")
+                graph.add_edge(prov_id, code_node_id, "EMITTED_CODE", "emitted")
 
+    @classmethod
+    def _add_drift_nodes(
+        cls,
+        graph: _GraphAccumulator,
+        report: ReconciliationReport,
+        rubric_node_id: str,
+        std_uscdi_id: str,
+        field_node_map: Dict[str, str],
+    ) -> None:
         for idx, alert in enumerate(report.drift_alerts, 1):
             drift_id = f"drift_alert_{idx}"
             drift_color = (
@@ -403,12 +467,12 @@ class ClinicalKnowledgeGraphBuilder:
                 else cls.COLOR_DRIFT
             )
             short_drift_lbl = "USCDI Drift" if "uscdi" in alert.title.lower() else "Rubric Drift"
-            add_node(
+            graph.add_node(
                 node_id=drift_id,
                 short_label=short_drift_lbl,
                 full_title=f"[{alert.severity.value}] {alert.title}",
-                node_type="drift",
-                category="Regulatory & Rubric Drift",
+                node_type=_NODE_TYPE_DRIFT,
+                category=_CAT_DRIFT,
                 color=drift_color,
                 size=28,
                 severity=alert.severity.value,
@@ -417,23 +481,50 @@ class ClinicalKnowledgeGraphBuilder:
                 recommended_action=alert.recommended_action,
                 affected_field=alert.affected_field_id,
             )
-            add_edge(rubric_node_id, drift_id, "HAS_DRIFT_ALERT", "alert")
+            graph.add_edge(rubric_node_id, drift_id, "HAS_DRIFT_ALERT", "alert")
 
-            if alert.affected_field_id in field_node_map:
-                add_edge(drift_id, field_node_map[alert.affected_field_id], "AFFECTS_RULE", "drift")
+            affected_rule_id = field_node_map.get(alert.affected_field_id)
+            if affected_rule_id:
+                graph.add_edge(drift_id, affected_rule_id, "AFFECTS_RULE", "drift")
             else:
-                add_edge(drift_id, std_uscdi_id, "REGULATORY_DRIFT", "drift")
+                graph.add_edge(drift_id, std_uscdi_id, "REGULATORY_DRIFT", "drift")
 
-        summary_stats = {
-            "total_nodes": len(nodes),
-            "total_edges": len(edges),
-            "node_categories": {label: type_counts[node_type] for label, node_type in _NODE_CATEGORY_TYPES},
-            "overall_status": report.overall_status.value,
-            "overall_score": report.overall_p4p_score,
-        }
+    @classmethod
+    def build_graph(
+        cls,
+        report: ReconciliationReport,
+        rubric: Optional[HealthPlanRubric] = None,
+        uscdi_spec: Optional[USCDISpecification] = None,
+    ) -> Dict[str, Any]:
+        """
+        Builds a comprehensive Knowledge Graph from a ReconciliationReport.
+        Returns a dict with 'nodes', 'edges', and 'summary_stats'.
+        `rubric` and `uscdi_spec` are retained in the signature for API compatibility.
+        """
+        del rubric, uscdi_spec
+        graph = _GraphAccumulator()
+        std_uscdi_id = cls._add_standard_nodes(graph, report.uscdi_version or "v3")
+        rubric_node_id, field_node_map, domain_node_map = cls._add_rubric_and_rule_nodes(graph, report)
+        cls._add_provider_and_violation_nodes(graph, report, field_node_map, domain_node_map)
+        cls._add_drift_nodes(graph, report, rubric_node_id, std_uscdi_id, field_node_map)
+        return graph.to_payload(report)
 
-        return {
-            "nodes": nodes,
-            "edges": edges,
-            "summary_stats": summary_stats,
-        }
+
+STATUS_HEX_COLORS = {
+    ComplianceStatus.PASS: ClinicalKnowledgeGraphBuilder.COLOR_PASS,
+    ComplianceStatus.WARNING: ClinicalKnowledgeGraphBuilder.COLOR_WARN,
+    ComplianceStatus.FAIL: ClinicalKnowledgeGraphBuilder.COLOR_FAIL,
+}
+
+GRAPH_LEGEND_ITEMS: Tuple[Tuple[str, str], ...] = (
+    (ClinicalKnowledgeGraphBuilder.COLOR_STANDARD, "Standard (USCDI)"),
+    (ClinicalKnowledgeGraphBuilder.COLOR_TERMINOLOGY, "Vocabulary (RxNorm/UB04)"),
+    (ClinicalKnowledgeGraphBuilder.COLOR_RUBRIC, "Rubric"),
+    (ClinicalKnowledgeGraphBuilder.COLOR_RULE, "Rule"),
+    (ClinicalKnowledgeGraphBuilder.COLOR_EHR, "EHR"),
+    (ClinicalKnowledgeGraphBuilder.COLOR_PASS, "Pass Provider"),
+    (ClinicalKnowledgeGraphBuilder.COLOR_WARN, "Warn Provider"),
+    (ClinicalKnowledgeGraphBuilder.COLOR_FAIL, "Fail Provider"),
+    (ClinicalKnowledgeGraphBuilder.COLOR_VIOLATION, "Invalid Code"),
+    (ClinicalKnowledgeGraphBuilder.COLOR_DRIFT, "Drift"),
+)

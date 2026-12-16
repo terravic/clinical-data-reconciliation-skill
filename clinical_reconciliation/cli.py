@@ -16,6 +16,7 @@ from .rules.parser import RuleIngestionEngine
 from .rules.drift import DriftDetector
 from .engine.reconciler import ClinicalDataReconciler
 from .bigquery.view_updater import BigQueryViewUpdater
+from .visualization.canvas_dashboard import resolve_code_artifacts
 from .visualization.scorecard import ScorecardGenerator
 from .visualization.looker_sync import LookerSemanticLayerSync
 
@@ -23,14 +24,22 @@ from .visualization.looker_sync import LookerSemanticLayerSync
 _FILE_TOKEN_RE = re.compile(r"[^a-zA-Z0-9_-]+")
 
 
+def _print_banner(title: str) -> None:
+    print("=" * 80)
+    print(title)
+    print("=" * 80)
+
+
 def _configure_utf8_stdio() -> None:
     """Ensures UTF-8 stdout/stderr encoding on platforms defaulting to legacy codepages."""
     for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            try:
-                stream.reconfigure(encoding="utf-8", errors="replace")
-            except (OSError, ValueError):
-                pass
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (OSError, ValueError):
+            pass
 
 
 def load_json_or_csv(file_path: Path) -> List[Dict[str, Any]]:
@@ -51,9 +60,7 @@ def _sanitize_file_token(value: str, default: str) -> str:
 
 
 def cmd_scan(args):
-    print("=" * 80)
-    print("Running Clinical Data Reconciliation Quality Scan")
-    print("=" * 80)
+    _print_banner("Running Clinical Data Reconciliation Quality Scan")
     rubric = RuleIngestionEngine.load_rubric_from_file(args.rubric)
     print(f"Loaded Rubric: {rubric.plan_name} ({rubric.rubric_id} v{rubric.version})")
 
@@ -80,18 +87,7 @@ def cmd_scan(args):
         previous_rubric=previous_rubric,
     )
 
-    # Skip optional BigQuery/LookML artifacts when --period is not a YYYY-MM partition month.
-    try:
-        report.recommended_sql_view = BigQueryViewUpdater().generate_gold_view_ddl(
-            rubric=rubric,
-            transaction_month=args.period,
-        )
-        report.lookml_view_definition = LookerSemanticLayerSync().generate_lookml_view(
-            rubric=rubric,
-            transaction_month=args.period,
-        )
-    except ValueError:
-        pass
+    report.recommended_sql_view, report.lookml_view_definition = resolve_code_artifacts(report, rubric)
 
     scorecard = ScorecardGenerator(report, rubric=rubric, uscdi_spec=uscdi_spec)
     out_dir = Path(args.out_dir)
@@ -112,9 +108,7 @@ def cmd_drift(args):
         print("Error: drift requires at least one of --compare-rubric or --uscdi.", file=sys.stderr)
         sys.exit(2)
 
-    print("=" * 80)
-    print("Running Regulatory & Rubric Drift Analysis")
-    print("=" * 80)
+    _print_banner("Running Regulatory & Rubric Drift Analysis")
     rubric = RuleIngestionEngine.load_rubric_from_file(args.rubric)
     print(f"Active Rubric: {rubric.plan_name} ({rubric.rubric_id} v{rubric.version})")
 
@@ -140,9 +134,7 @@ def cmd_drift(args):
 
 
 def cmd_generate_sql(args):
-    print("=" * 80)
-    print("Generating BigQuery Standard SQL & Gold View DDL")
-    print("=" * 80)
+    _print_banner("Generating BigQuery Standard SQL & Gold View DDL")
     rubric = RuleIngestionEngine.load_rubric_from_file(args.rubric)
     updater = BigQueryViewUpdater(
         project_id=args.project_id,
@@ -165,9 +157,7 @@ def cmd_generate_sql(args):
 
 
 def cmd_sync_looker(args):
-    print("=" * 80)
-    print("Generating Looker Semantic Layer (LookML)")
-    print("=" * 80)
+    _print_banner("Generating Looker Semantic Layer (LookML)")
     rubric = RuleIngestionEngine.load_rubric_from_file(args.rubric)
     sync = LookerSemanticLayerSync(
         connection_name=args.connection,
@@ -195,46 +185,18 @@ def cmd_sync_looker(args):
 
 
 def cmd_migrate_vba(args):
-    print("=" * 80)
-    print("Migrating Legacy VBA Macro Rules to Modern Declarative Rubric")
-    print("=" * 80)
+    _print_banner("Migrating Legacy VBA Macro Rules to Modern Declarative Rubric")
     rubric = RuleIngestionEngine.parse_legacy_vba_rules(args.legacy_file)
-    data = {
-        "rubric_id": rubric.rubric_id,
-        "plan_id": rubric.plan_id,
-        "plan_name": rubric.plan_name,
-        "version": rubric.version,
-        "effective_date": rubric.effective_date,
-        "uscdi_version": rubric.uscdi_version,
-        "overall_pass_threshold": rubric.overall_pass_threshold,
-        "field_rules": [
-            {
-                "field_id": r.field_id,
-                "field_name": r.field_name,
-                "domain": r.domain.value,
-                "target_path": r.target_path,
-                "standard_vocabulary": r.standard_vocabulary,
-                "allowed_codes": r.allowed_codes,
-                "required": r.required,
-                "minimum_valid_percent": r.minimum_valid_percent,
-                "warning_valid_percent": r.warning_valid_percent,
-                "weight": r.weight,
-                "description": r.description,
-            }
-            for r in rubric.field_rules
-        ],
-    }
+    rubric_payload = rubric.to_dict()
 
     out_path = Path(args.out_file)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    out_path.write_text(yaml.safe_dump(rubric_payload, sort_keys=False), encoding="utf-8")
     print(f"Successfully converted legacy rules into declarative YAML: {out_path}")
 
 
 def cmd_demo(args):
-    print("=" * 80)
-    print("Running Clinical Data Reconciliation Skill End-to-End Demo")
-    print("=" * 80)
+    _print_banner("Running Clinical Data Reconciliation Skill End-to-End Demo")
     synthetic_dir = Path("synthetic_data")
     if not synthetic_dir.exists():
         synthetic_dir = Path(__file__).resolve().parent.parent / "synthetic_data"
