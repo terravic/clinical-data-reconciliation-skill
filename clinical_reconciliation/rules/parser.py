@@ -5,6 +5,7 @@ into standardized HealthPlanRubric and FieldValidationRule objects.
 """
 
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Tuple, TypeVar, Union
@@ -20,7 +21,7 @@ from .models import (
 )
 
 _T = TypeVar("_T")
-_VBA_MATCH_ARRAY_RE = re.compile(r"MATCH\s*\([^)]*\{([^}]*)\}", re.IGNORECASE)
+_VBA_MATCH_CALL_RE = re.compile(r"\bMATCH\s*\(", re.IGNORECASE)
 _VBA_QUOTED_CODE_RE = re.compile(r'"([A-Za-z0-9_-]+)"')
 
 
@@ -44,12 +45,26 @@ def _expect_dict(mapping: Dict[str, Any], key: str, context: str = "") -> Dict[s
     return value
 
 
+def _parse_finite_number(value: Any, key: str, caster: Callable[[Any], _T]) -> _T:
+    if isinstance(value, bool):
+        raise ValueError(f"Expected numeric value for {key!r}, got bool")
+    try:
+        parsed = caster(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Invalid numeric value for {key!r}: {value!r}") from exc
+    if isinstance(parsed, float) and not math.isfinite(parsed):
+        raise ValueError(f"Expected finite number for {key!r}, got {value!r}")
+    return parsed
+
+
 def _get_number(mapping: Dict[str, Any], key: str, default: _T, caster: Callable[[Any], _T]) -> _T:
     value = mapping.get(key)
-    return caster(value) if value is not None else default
+    return _parse_finite_number(value, key, caster) if value is not None else default
 
 
 def _read_text_or_raise(file_path: Union[str, Path], label: str) -> str:
+    if not str(file_path).strip():
+        raise ValueError(f"{label} path must not be empty")
     try:
         return Path(file_path).read_text(encoding="utf-8-sig")
     except FileNotFoundError as exc:
@@ -114,7 +129,7 @@ def _parse_scoring_weights(
     raw_weights = _expect_dict(data, "scoring_weights")
     scoring_weights: Dict[str, float] = {}
     for field_id, raw_weight in raw_weights.items():
-        weight_val = float(raw_weight)
+        weight_val = _parse_finite_number(raw_weight, f"scoring_weights.{field_id}", float)
         if weight_val < 0:
             raise ValueError(f"Scoring weight for {field_id!r} must be non-negative: {weight_val}")
         scoring_weights[str(field_id)] = weight_val
@@ -140,12 +155,22 @@ def _infer_legacy_domain(column_target: str, field_name: str) -> Tuple[DomainTyp
 
 def _extract_vba_match_codes(formula: str) -> List[str]:
     """Extracts allowed codes strictly from a VBA MATCH(..., {...}) array literal."""
-    if "MATCH" not in formula.upper():
-        return []
-    array_match = _VBA_MATCH_ARRAY_RE.search(formula)
-    if not array_match:
-        return []
-    return _VBA_QUOTED_CODE_RE.findall(array_match.group(1))
+    for match in _VBA_MATCH_CALL_RE.finditer(formula):
+        depth = 1
+        pos = match.end()
+        brace_start = -1
+        while pos < len(formula) and depth > 0:
+            ch = formula[pos]
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            elif ch == "{" and depth == 1 and brace_start == -1:
+                brace_start = pos + 1
+            elif ch == "}" and depth == 1 and brace_start != -1:
+                return _VBA_QUOTED_CODE_RE.findall(formula[brace_start:pos])
+            pos += 1
+    return []
 
 
 class RuleIngestionEngine:
@@ -153,9 +178,8 @@ class RuleIngestionEngine:
 
     @classmethod
     def load_rubric_from_file(cls, file_path: Union[str, Path]) -> HealthPlanRubric:
-        path = Path(file_path)
-        content = _read_text_or_raise(path, "Rubric file")
-        suffix = path.suffix.lower()
+        content = _read_text_or_raise(file_path, "Rubric file")
+        suffix = Path(file_path).suffix.lower()
         if suffix in (".yaml", ".yml"):
             raw_data = yaml.safe_load(content)
         elif suffix == ".json":
@@ -243,6 +267,10 @@ class RuleIngestionEngine:
             if not allowed_codes:
                 allowed_codes = _extract_vba_match_codes(formula)
 
+            weight = _get_number(legacy_rule, "weight", 1.0, float)
+            if weight < 0:
+                raise ValueError(f"Rule weight must be non-negative in legacy rule #{idx}: {weight}")
+
             field_rules.append(
                 FieldValidationRule(
                     field_id=f"LEGACY_{idx}",
@@ -254,7 +282,7 @@ class RuleIngestionEngine:
                     required=True,
                     minimum_valid_percent=_get_number(legacy_rule, "pass_threshold_percent", 90.0, float),
                     warning_valid_percent=_get_number(legacy_rule, "warning_valid_percent", 80.0, float),
-                    weight=_get_number(legacy_rule, "weight", 1.0, float),
+                    weight=weight,
                     description=f"Migrated from VBA formula: {formula}",
                 )
             )

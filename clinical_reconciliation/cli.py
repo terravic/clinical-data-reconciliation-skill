@@ -42,7 +42,15 @@ def _configure_utf8_stdio() -> None:
             pass
 
 
+def _require_path(raw_path: Any, label: str) -> Path:
+    if raw_path is None or not str(raw_path).strip():
+        raise ValueError(f"{label} path must not be empty")
+    return Path(raw_path)
+
+
 def load_json_or_csv(file_path: Path) -> List[Dict[str, Any]]:
+    if not str(file_path).strip():
+        raise ValueError("Input data file path must not be empty")
     try:
         if file_path.suffix.lower() == ".csv":
             with file_path.open("r", encoding="utf-8-sig", newline="") as f:
@@ -65,17 +73,19 @@ def cmd_scan(args):
     print(f"Loaded Rubric: {rubric.plan_name} ({rubric.rubric_id} v{rubric.version})")
 
     uscdi_spec = None
-    if args.uscdi:
-        uscdi_spec = RuleIngestionEngine.load_uscdi_spec(args.uscdi)
+    if args.uscdi is not None:
+        uscdi_spec = RuleIngestionEngine.load_uscdi_spec(_require_path(args.uscdi, "--uscdi"))
         print(f"Loaded USCDI Standard: {uscdi_spec.version} ({uscdi_spec.release_year})")
 
     previous_rubric = None
-    if args.previous_rubric:
-        previous_rubric = RuleIngestionEngine.load_rubric_from_file(args.previous_rubric)
+    if args.previous_rubric is not None:
+        previous_rubric = RuleIngestionEngine.load_rubric_from_file(
+            _require_path(args.previous_rubric, "--previous-rubric")
+        )
         print(f"Loaded Comparison Rubric: {previous_rubric.rubric_id} v{previous_rubric.version}")
 
-    hl7_records = load_json_or_csv(Path(args.hl7)) if args.hl7 else []
-    ccda_records = load_json_or_csv(Path(args.ccda)) if args.ccda else []
+    hl7_records = load_json_or_csv(_require_path(args.hl7, "--hl7")) if args.hl7 is not None else []
+    ccda_records = load_json_or_csv(_require_path(args.ccda, "--ccda")) if args.ccda is not None else []
 
     print(f"Ingested Records: {len(hl7_records)} HL7v2 messages, {len(ccda_records)} C-CDA entries")
 
@@ -104,7 +114,7 @@ def cmd_scan(args):
 
 
 def cmd_drift(args):
-    if not args.compare_rubric and not args.uscdi:
+    if args.compare_rubric is None and args.uscdi is None:
         print("Error: drift requires at least one of --compare-rubric or --uscdi.", file=sys.stderr)
         sys.exit(2)
 
@@ -113,13 +123,15 @@ def cmd_drift(args):
     print(f"Active Rubric: {rubric.plan_name} ({rubric.rubric_id} v{rubric.version})")
 
     alerts = []
-    if args.compare_rubric:
-        cmp_rubric = RuleIngestionEngine.load_rubric_from_file(args.compare_rubric)
+    if args.compare_rubric is not None:
+        cmp_rubric = RuleIngestionEngine.load_rubric_from_file(
+            _require_path(args.compare_rubric, "--compare-rubric")
+        )
         print(f"Target Comparison Rubric: {cmp_rubric.rubric_id} v{cmp_rubric.version}")
         alerts.extend(DriftDetector.compare_rubrics(rubric, cmp_rubric))
 
-    if args.uscdi:
-        uscdi = RuleIngestionEngine.load_uscdi_spec(args.uscdi)
+    if args.uscdi is not None:
+        uscdi = RuleIngestionEngine.load_uscdi_spec(_require_path(args.uscdi, "--uscdi"))
         print(f"Federal Standard: USCDI {uscdi.version}")
         alerts.extend(DriftDetector.check_regulatory_uscdi_drift(rubric, uscdi))
 
@@ -147,8 +159,8 @@ def cmd_generate_sql(args):
         is_versioned=not args.unversioned,
     )
 
-    if args.out_file:
-        out_path = Path(args.out_file)
+    if args.out_file is not None:
+        out_path = _require_path(args.out_file, "--out-file")
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(ddl, encoding="utf-8")
         print(f"Saved BigQuery DDL to: {out_path}")
@@ -189,7 +201,7 @@ def cmd_migrate_vba(args):
     rubric = RuleIngestionEngine.parse_legacy_vba_rules(args.legacy_file)
     rubric_payload = rubric.to_dict()
 
-    out_path = Path(args.out_file)
+    out_path = _require_path(args.out_file, "--out-file")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(yaml.safe_dump(rubric_payload, sort_keys=False), encoding="utf-8")
     print(f"Successfully converted legacy rules into declarative YAML: {out_path}")

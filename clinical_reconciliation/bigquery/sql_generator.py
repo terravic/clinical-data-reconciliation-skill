@@ -4,6 +4,7 @@ Programmatically generates Google Cloud BigQuery Standard SQL queries for
 validating HL7v2 and C-CDA data quality, calculating P4P scores, and diagnosing unmapped codes.
 """
 
+import math
 import re
 from typing import Optional, Sequence, Tuple
 from ..engine._common import NULL_SENTINELS
@@ -55,6 +56,15 @@ def sanitize_bq_label(value: str) -> str:
     return _BQ_LABEL_RE.sub("_", str(value).lower()).strip("_")[:63] or "unknown"
 
 
+def _validate_finite_float(value: float, label: str) -> float:
+    if isinstance(value, bool):
+        raise ValueError(f"Expected numeric {label}, got bool")
+    parsed = float(value)
+    if not math.isfinite(parsed):
+        raise ValueError(f"Invalid non-finite BigQuery {label}: {value!r}")
+    return parsed
+
+
 def resolve_gold_view_name(
     plan_id: str,
     transaction_month: str,
@@ -64,7 +74,7 @@ def resolve_gold_view_name(
     label: str = "view_name",
 ) -> str:
     """Resolves and validates the canonical BigQuery Gold view name shared by DDL and LookML."""
-    if view_name:
+    if view_name is not None:
         return validate_bq_identifier(view_name, label)
     sanitized_plan = sanitize_bq_label(plan_id)
     if is_versioned:
@@ -167,8 +177,12 @@ class BigQuerySQLGenerator:
         hl7_rule = rubric.get_rule_by_domain(DomainType.HL7_DISCHARGE_DISPOSITION)
         allowed_codes = hl7_rule.allowed_codes if hl7_rule is not None else DEFAULT_HL7_ALLOWED_CODES
         valid_pred = _hl7_valid_predicate(allowed_codes)
-        min_pct = float(hl7_rule.minimum_valid_percent) if hl7_rule is not None else 90.0
-        warn_pct = float(hl7_rule.warning_valid_percent) if hl7_rule is not None else 80.0
+        min_pct = _validate_finite_float(
+            hl7_rule.minimum_valid_percent if hl7_rule is not None else 90.0, "minimum_valid_percent"
+        )
+        warn_pct = _validate_finite_float(
+            hl7_rule.warning_valid_percent if hl7_rule is not None else 80.0, "warning_valid_percent"
+        )
         status_case = _compliance_status_case("hl7_quality_percent", min_pct, warn_pct, "compliance_status")
 
         plan_comment, rubric_id_comment, version_comment = _rubric_comment_fields(rubric)
@@ -247,8 +261,12 @@ ORDER BY
         transaction_month = validate_transaction_month(transaction_month)
 
         ccda_rule = rubric.get_rule_by_domain(DomainType.CCDA_MEDICATION_RXNORM)
-        min_pct = float(ccda_rule.minimum_valid_percent) if ccda_rule is not None else 95.0
-        warn_pct = float(ccda_rule.warning_valid_percent) if ccda_rule is not None else 85.0
+        min_pct = _validate_finite_float(
+            ccda_rule.minimum_valid_percent if ccda_rule is not None else 95.0, "minimum_valid_percent"
+        )
+        warn_pct = _validate_finite_float(
+            ccda_rule.warning_valid_percent if ccda_rule is not None else 85.0, "warning_valid_percent"
+        )
         status_case = _compliance_status_case(
             "rxnorm_standardization_percent", min_pct, warn_pct, "compliance_status"
         )
@@ -343,9 +361,15 @@ ORDER BY
         hl7_valid_pred = _hl7_valid_predicate(hl7_allowed)
         ccda_valid_pred = _ccda_valid_rxnorm_predicate()
 
-        w_hl7 = rubric.get_effective_weight(hl7_rule) if hl7_rule is not None else 0.0
-        w_ccda = rubric.get_effective_weight(ccda_rule) if ccda_rule is not None else 0.0
-        pass_thresh = float(rubric.overall_pass_threshold)
+        w_hl7 = _validate_finite_float(
+            rubric.get_effective_weight(hl7_rule) if hl7_rule is not None else 0.0, "hl7_weight"
+        )
+        w_ccda = _validate_finite_float(
+            rubric.get_effective_weight(ccda_rule) if ccda_rule is not None else 0.0, "ccda_weight"
+        )
+        if w_hl7 < 0 or w_ccda < 0:
+            raise ValueError(f"Scoring weights must be non-negative: hl7={w_hl7}, ccda={w_ccda}")
+        pass_thresh = _validate_finite_float(rubric.overall_pass_threshold, "overall_pass_threshold")
         warn_thresh = round(pass_thresh - DEFAULT_WARNING_MARGIN, 4)
         status_case = _compliance_status_case(
             "combined_p4p_score", pass_thresh, warn_thresh, "p4p_compliance_status"

@@ -27,8 +27,11 @@ _URGENT_REMEDIATION_THRESHOLD = 75.0
 
 
 def _parse_version_tuple(version: str) -> Tuple[int, ...]:
-    """Extracts numeric version components (e.g., 'v3.1' -> (3, 1)) for ordering."""
-    return tuple(int(p) for p in _VERSION_NUM_RE.findall(version))
+    """Extracts numeric version components (e.g., 'v3.0' -> (3,), 'v3.1' -> (3, 1)) for ordering."""
+    parts = [int(p) for p in _VERSION_NUM_RE.findall(version)]
+    while len(parts) > 1 and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts)
 
 
 def _is_rubric_behind_spec(rubric_ver: str, spec_ver: str) -> bool:
@@ -37,7 +40,7 @@ def _is_rubric_behind_spec(rubric_ver: str, spec_ver: str) -> bool:
         return False
     rubric_tuple = _parse_version_tuple(rubric_ver)
     spec_tuple = _parse_version_tuple(spec_ver)
-    if rubric_tuple and spec_tuple and rubric_tuple > spec_tuple:
+    if rubric_tuple and spec_tuple and rubric_tuple >= spec_tuple:
         return False
     return True
 

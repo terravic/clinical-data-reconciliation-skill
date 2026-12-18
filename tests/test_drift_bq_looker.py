@@ -6,6 +6,7 @@ Compatible with both standard python -m unittest and pytest.
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 from clinical_reconciliation.rules.models import (
     DomainType,
     DriftType,
@@ -59,9 +60,12 @@ class TestDriftAndBigQueryAndLooker(unittest.TestCase):
             SYNTHETIC_DIR / "rulesets" / "health_plan_alpha_2026_p4p_v2_updated.yaml"
         )
 
-        # Case-insensitive match ("V2" vs "v2") emits zero version drift
+        # Case-insensitive match ("V2" vs "v2") and equivalent numeric versions ("3", "v3.0") emit zero version drift
         r1_upper = HealthPlanRubric(**{**r1.__dict__, "uscdi_version": "V2"})
         self.assertEqual(DriftDetector.check_regulatory_uscdi_drift(r1_upper, v2_spec), [])
+        for equiv_ver in ("2", "v2.0", "USCDI v2"):
+            r1_equiv = HealthPlanRubric(**{**r1.__dict__, "uscdi_version": equiv_ver})
+            self.assertEqual(DriftDetector.check_regulatory_uscdi_drift(r1_equiv, v2_spec), [])
 
         # Rubric ahead of target spec (v3 vs v2) is not flagged as a compliance gap
         self.assertEqual(DriftDetector.check_regulatory_uscdi_drift(r2, v2_spec), [])
@@ -123,7 +127,7 @@ class TestDriftAndBigQueryAndLooker(unittest.TestCase):
         hl7_sql_esc = sql_gen.generate_hl7_validation_sql(rubric)
         self.assertIn("IN ('AB\\'C')", hl7_sql_esc)
 
-        # Invalid identifiers and periods fail closed
+        # Invalid identifiers, explicit empty overrides, non-finite numbers, and periods fail closed
         with self.assertRaises(ValueError):
             BigQuerySQLGenerator(project_id="bad`proj;DROP")
         with self.assertRaises(ValueError):
@@ -138,6 +142,13 @@ class TestDriftAndBigQueryAndLooker(unittest.TestCase):
         self.assertIn('("uscdi_version", "v3_1")', ddl)
         self.assertIn('\\"Evil\\"', ddl)
         self.assertNotIn('\nDROP TABLE x', ddl)
+
+        with self.assertRaises(ValueError):
+            updater.generate_gold_view_ddl(rubric, view_name="", transaction_month="2026-05")
+
+        nan_rubric = HealthPlanRubric(**{**rubric.__dict__, "overall_pass_threshold": float("nan")})
+        with self.assertRaises(ValueError):
+            sql_gen.generate_gold_scoring_sql(nan_rubric)
 
     def test_view_updater_ddl(self):
         rubric = RuleIngestionEngine.load_rubric_from_file(
@@ -180,6 +191,35 @@ class TestDriftAndBigQueryAndLooker(unittest.TestCase):
             with self.assertRaises(ValueError):
                 VersionMatrixManager(storage_path=str(corrupt_path))
 
+            # Explicit empty storage_path fails closed; empty plan_id filter returns [] (not all)
+            with self.assertRaises(ValueError):
+                VersionMatrixManager(storage_path="")
+            self.assertEqual(reloaded.list_entries(plan_id=""), [])
+
+            # Atomic save leaves no leftover .tmp files
+            self.assertEqual(list(Path(tmp_dir).glob("*.tmp")), [])
+
+            # Failed save rolls back in-memory state; deleting file and calling load() clears cache
+            entry2 = VersionMatrixEntry(
+                plan_id="PLAN-BETA",
+                plan_name="Plan Beta",
+                transaction_month="2026-02",
+                rubric_id="RUBRIC-BETA",
+                rubric_version="1.0",
+                uscdi_version="v3",
+                gold_view_name="v_gold_beta",
+                overall_pass_threshold=90.0,
+                effective_start="2026-02-01",
+            )
+            with mock.patch.object(reloaded, "save", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    reloaded.register_entry(entry2)
+            self.assertIsNone(reloaded.get_entry("PLAN-BETA", "2026-02"))
+
+            yaml_path.unlink()
+            reloaded.load()
+            self.assertEqual(reloaded.entries, [])
+
     def test_looker_semantic_layer_sync(self):
         rubric = RuleIngestionEngine.load_rubric_from_file(
             SYNTHETIC_DIR / "rulesets" / "health_plan_alpha_2026_p4p.yaml"
@@ -200,6 +240,8 @@ class TestDriftAndBigQueryAndLooker(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             LookerSemanticLayerSync(connection_name='bad"\ninject')
+        with self.assertRaises(ValueError):
+            sync.generate_lookml_view(rubric, gold_view_name="")
 
     def test_scorecard_multi_format_export_csv_newlines_traversal_and_md_escape(self):
         rubric = RuleIngestionEngine.load_rubric_from_file(

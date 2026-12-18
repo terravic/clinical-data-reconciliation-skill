@@ -133,14 +133,16 @@ def _shorten_ehr_name(ehr: str) -> str:
     for keywords, label in _EHR_ALIASES:
         if any(kw in ehr_lower for kw in keywords):
             return label
-    return ehr.split()[0] if ehr else "EHR"
+    parts = ehr.split()
+    return parts[0] if parts else "EHR"
 
 
 def _shorten_rule_name(field_id: str, field_name: str, domain: Optional[DomainType] = None) -> str:
     """Generates concise clinical rule label."""
     if domain in _DOMAIN_RULE_LABELS:
         return _DOMAIN_RULE_LABELS[domain]
-    return field_name.split()[0] if field_name else field_id
+    parts = field_name.split()
+    return parts[0] if parts else field_id
 
 
 def _shorten_plan_name(plan_name: str, rubric_id: str) -> str:
@@ -169,7 +171,8 @@ def _shorten_violation_code(code: str) -> str:
         if token:
             return token[:14]
 
-    return code.split()[0][:14] if code else "ERR"
+    parts = code.split()
+    return parts[0][:14] if parts else "ERR"
 
 
 def _classify_violation_domain(code: str) -> DomainType:
@@ -382,7 +385,11 @@ class ClinicalKnowledgeGraphBuilder:
         domain_node_map: Dict[DomainType, str],
     ) -> None:
         ehr_node_map: Dict[str, str] = {}
-        for ehr in sorted({provider.ehr_system for provider in report.provider_scores if provider.ehr_system}):
+        for ehr in sorted({
+            provider.ehr_system.strip()
+            for provider in report.provider_scores
+            if provider.ehr_system and provider.ehr_system.strip()
+        }):
             ehr_id = f"ehr_{_slugify(ehr)}"
             ehr_node_map[ehr] = ehr_id
             graph.add_node(
@@ -419,8 +426,9 @@ class ClinicalKnowledgeGraphBuilder:
                 non_standard_codes=provider.non_standard_codes_detected,
             )
 
-            if provider.ehr_system in ehr_node_map:
-                graph.add_edge(prov_id, ehr_node_map[provider.ehr_system], "USES_EHR", "uses")
+            ehr_key = provider.ehr_system.strip() if provider.ehr_system else ""
+            if ehr_key in ehr_node_map:
+                graph.add_edge(prov_id, ehr_node_map[ehr_key], "USES_EHR", "uses")
 
             for field_score in report.field_scores:
                 rule_id = field_node_map[field_score.field_id]

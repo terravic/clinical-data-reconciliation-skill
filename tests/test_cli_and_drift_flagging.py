@@ -162,6 +162,40 @@ class TestCLIAndSourceFlagging(unittest.TestCase):
             cmd_drift(drift_args)
         self.assertEqual(ctx.exception.code, 2)
 
+        # Explicit empty path overrides must fail closed instead of silently skipping
+        with self.assertRaises(ValueError):
+            cmd_scan(
+                argparse.Namespace(
+                    rubric=str(SYNTHETIC_DIR / "rulesets" / "health_plan_alpha_2026_p4p.yaml"),
+                    hl7="",
+                    ccda=None,
+                    uscdi=None,
+                    previous_rubric=None,
+                    period="2026-01",
+                    out_dir=".",
+                )
+            )
+        with self.assertRaises(ValueError):
+            cmd_drift(
+                argparse.Namespace(
+                    rubric=str(SYNTHETIC_DIR / "rulesets" / "health_plan_alpha_2026_p4p.yaml"),
+                    compare_rubric="",
+                    uscdi=None,
+                )
+            )
+        with self.assertRaises(ValueError):
+            cmd_generate_sql(
+                argparse.Namespace(
+                    rubric=str(SYNTHETIC_DIR / "rulesets" / "health_plan_alpha_2026_p4p.yaml"),
+                    project_id="test-gcp-dw",
+                    dataset_silver="silver_ds",
+                    dataset_gold="gold_ds",
+                    period="2026-01",
+                    unversioned=False,
+                    out_file="",
+                )
+            )
+
     def test_cmd_demo_rubric_ordering_and_non_repo_cwd(self):
         orig_cwd = os.getcwd()
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -218,7 +252,9 @@ class TestCLIAndSourceFlagging(unittest.TestCase):
             shutil.copytree(
                 REPO_ROOT,
                 src_copy,
-                ignore=shutil.ignore_patterns(".git", ".pytest_cache", "__pycache__", "*.pyc"),
+                ignore=shutil.ignore_patterns(
+                    ".git", ".pytest_cache", "__pycache__", "*.pyc", ".venv", "venv", "build", "dist", "*.egg-info"
+                ),
             )
             res = subprocess.run(
                 [
@@ -229,6 +265,9 @@ class TestCLIAndSourceFlagging(unittest.TestCase):
                 cwd=src_copy,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=60,
                 check=False,
             )
             self.assertEqual(res.returncode, 0, msg=f"Wheel build failed: {res.stderr}")

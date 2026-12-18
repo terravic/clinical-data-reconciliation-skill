@@ -7,6 +7,7 @@ visualizations designed for agent harness Canvas iframes.
 from dataclasses import asdict
 import html as html_lib
 import json
+import math
 from typing import Any, Dict, Optional, Tuple
 from ..bigquery.sql_generator import validate_transaction_month
 from ..bigquery.view_updater import BigQueryViewUpdater
@@ -507,6 +508,7 @@ _DASHBOARD_JS_TEMPLATE = r"""
     const THEME_MEDIA_QUERY = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
     const WARNING_MARGIN = __WARNING_MARGIN__;
     const STATUS_BADGE_CLASS = { PASS: 'badge-pass', WARNING: 'badge-warn', FAIL: 'badge-fail' };
+    const STATUS_COLOR_VAR = { PASS: 'var(--pass)', WARNING: 'var(--warn)', FAIL: 'var(--fail)' };
     const CY_THEME_PALETTES = {
       light: {
         nodeBorder: '#FFFFFF',
@@ -533,6 +535,7 @@ _DASHBOARD_JS_TEMPLATE = r"""
     let graphInitialized = false;
     let currentPassThreshold = __TARGET_THRESH__;
     let defaultGraphSidebarHtml = '';
+    let lastDrawerTrigger = null;
     const dom = {};
 
     function escapeHtml(val) {
@@ -555,9 +558,13 @@ _DASHBOARD_JS_TEMPLATE = r"""
     const PROVIDER_BY_ID = new Map();
     const PREPARED_PROVIDERS = APP_DATA.report.provider_scores.map(p => {
       PROVIDER_BY_ID.set(p.provider_id, p);
+      const issuesText = [
+        ...(p.non_compliant_reasons || []),
+        ...(p.non_standard_codes_detected || []),
+      ].join('\n');
       return {
         raw: p,
-        searchText: `${p.provider_name}\n${p.ehr_system}\n${p.provider_id}`.toLowerCase(),
+        searchText: `${p.provider_name}\n${p.ehr_system}\n${p.provider_id}\n${issuesText}`.toLowerCase(),
         escapedName: escapeHtml(p.provider_name),
         escapedId: escapeHtml(p.provider_id),
         escapedType: escapeHtml(p.facility_type),
@@ -729,7 +736,12 @@ _DASHBOARD_JS_TEMPLATE = r"""
       initThemeSelector();
       dom.providersTbody.addEventListener('click', (evt) => {
         const btn = evt.target.closest('.inspect-provider-btn');
-        if (btn) openDrawer(btn.dataset.providerId);
+        if (btn) openDrawer(btn.dataset.providerId, btn);
+      });
+      document.addEventListener('keydown', (evt) => {
+        if (evt.key === 'Escape' && document.getElementById('drawer-overlay').style.display === 'flex') {
+          closeDrawer();
+        }
       });
       populateEHRFilter();
       populateRemediationSelect();
@@ -739,22 +751,29 @@ _DASHBOARD_JS_TEMPLATE = r"""
     });
 
     function switchTab(tabId, btn) {
-      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        b.classList.remove('active');
+        b.setAttribute('aria-selected', 'false');
+      });
       document.querySelectorAll('.tab-pane').forEach(pane => pane.classList.remove('active'));
-      if (btn) btn.classList.add('active');
+      if (btn) {
+        btn.classList.add('active');
+        btn.setAttribute('aria-selected', 'true');
+      }
       document.getElementById(tabId).classList.add('active');
 
       if (tabId === 'tab-graph') {
         ensureGraphInitialized();
         if (cyInstance) {
-          setTimeout(() => { cyInstance.resize(); cyInstance.fit(null, 30); }, 60);
+          setTimeout(() => { cyInstance.resize(); cyInstance.fit(cyInstance.elements(':visible'), 30); }, 60);
         }
       }
     }
 
     function getComplianceStatus(score, passThreshold) {
+      const warnThreshold = Math.round((passThreshold - WARNING_MARGIN) * 10000) / 10000;
       if (score >= passThreshold) return 'PASS';
-      if (score >= passThreshold - WARNING_MARGIN) return 'WARNING';
+      if (score >= warnThreshold) return 'WARNING';
       return 'FAIL';
     }
 
@@ -798,7 +817,7 @@ _DASHBOARD_JS_TEMPLATE = r"""
         if (search && !entry.searchText.includes(search)) return;
 
         const badgeClass = STATUS_BADGE_CLASS[currentStatus];
-        const scoreColor = isPass ? 'var(--pass)' : 'var(--fail)';
+        const scoreColor = STATUS_COLOR_VAR[currentStatus] || 'var(--fail)';
 
         rows.push(`
           <tr>
@@ -809,7 +828,7 @@ _DASHBOARD_JS_TEMPLATE = r"""
             <td><strong>${entry.escapedCcda}%</strong></td>
             <td><strong style="color:${scoreColor}; font-size:1.05rem;">${entry.escapedCombined}%</strong></td>
             <td><span class="badge ${badgeClass}">${currentStatus}</span></td>
-            <td><button class="btn btn-secondary inspect-provider-btn" style="padding:4px 8px; font-size:0.75rem;" data-provider-id="${entry.escapedId}">🔍 Inspect</button></td>
+            <td><button type="button" class="btn btn-secondary inspect-provider-btn" style="padding:4px 8px; font-size:0.75rem;" data-provider-id="${entry.escapedId}">🔍 Inspect</button></td>
           </tr>
         `);
       });
@@ -926,15 +945,18 @@ _DASHBOARD_JS_TEMPLATE = r"""
         <p><strong>Domain:</strong> <code>${escapeHtml(node.domain)}</code></p>
         <p><strong>Quality Percent:</strong> ${escapeHtml(node.quality_percent)}% (Target: ${escapeHtml(node.target_threshold)}%)</p>
         <p><strong>Status:</strong> <span class="badge" style="background:${nodeColor}; color:white;">${escapeHtml(node.status)}</span></p>
-        <p><strong>Valid Records:</strong> ${node.valid_count?.toLocaleString()}</p>
-        <p><strong>Invalid Records:</strong> ${node.invalid_count?.toLocaleString()}</p>
-        <p><strong>Missing Records:</strong> ${node.missing_count?.toLocaleString()}</p>
+        <p><strong>Valid Records:</strong> ${Number(node.valid_count ?? 0).toLocaleString()}</p>
+        <p><strong>Invalid Records:</strong> ${Number(node.invalid_count ?? 0).toLocaleString()}</p>
+        <p><strong>Missing Records:</strong> ${Number(node.missing_count ?? 0).toLocaleString()}</p>
       `,
-      drift: (node) => `
-        <p><strong>Severity:</strong> <span class="badge badge-fail">${escapeHtml(node.severity)}</span></p>
+      drift: (node) => {
+        const sevClass = (node.severity === 'CRITICAL' || node.severity === 'HIGH') ? 'badge-fail' : 'badge-warn';
+        return `
+        <p><strong>Severity:</strong> <span class="badge ${sevClass}">${escapeHtml(node.severity)}</span></p>
         <p><strong>Description:</strong> ${escapeHtml(node.description)}</p>
         <p><strong>Recommended Action:</strong> ${escapeHtml(node.recommended_action)}</p>
-      `,
+      `;
+      },
       ehr_vendor: (node) => `
         <p><strong>EHR Platform:</strong> ${escapeHtml(node.vendor_name)}</p>
         <p style="margin-top:6px; color:var(--text-muted);">EHR platform transmitting monthly clinical messages and C-CDA payloads.</p>
@@ -977,7 +999,8 @@ _DASHBOARD_JS_TEMPLATE = r"""
     function resetGraphView() {
       if (!cyInstance) return;
       resetHighlight();
-      cyInstance.fit(null, 30);
+      const visible = cyInstance.elements(':visible');
+      cyInstance.fit(visible.length ? visible : null, 30);
     }
 
     function renderDriftAlerts() {
@@ -1047,9 +1070,13 @@ _DASHBOARD_JS_TEMPLATE = r"""
       `;
     }
 
-    function openDrawer(providerId) {
+    function openDrawer(providerId, triggerEl) {
       const prov = PROVIDER_BY_ID.get(providerId);
       if (!prov) return;
+
+      lastDrawerTrigger = triggerEl || document.activeElement;
+      const drawerStatus = getComplianceStatus(prov.combined_p4p_score, currentPassThreshold);
+      const drawerScoreColor = STATUS_COLOR_VAR[drawerStatus] || 'var(--fail)';
 
       document.getElementById('drawer-title').textContent = prov.provider_name;
       document.getElementById('drawer-body').innerHTML = `
@@ -1062,7 +1089,7 @@ _DASHBOARD_JS_TEMPLATE = r"""
         <div style="background:var(--surface-subtle); padding:12px; border-radius:6px; margin-bottom:16px;">
           <p><strong>HL7 Disposition Quality:</strong> ${escapeHtml(prov.hl7_disposition_score)}%</p>
           <p><strong>C-CDA RxNorm Quality:</strong> ${escapeHtml(prov.ccda_rxnorm_score)}%</p>
-          <p style="font-size:1.1rem; margin-top:4px;"><strong>Composite P4P Score:</strong> <span style="color:${prov.combined_p4p_score >= currentPassThreshold ? 'var(--pass)' : 'var(--fail)'};">${escapeHtml(prov.combined_p4p_score)}%</span></p>
+          <p style="font-size:1.1rem; margin-top:4px;"><strong>Composite P4P Score:</strong> <span style="color:${drawerScoreColor};">${escapeHtml(prov.combined_p4p_score)}%</span></p>
         </div>
         <h4 style="margin-bottom:6px;">Non-Compliance Root Causes:</h4>
         <ul style="margin-left:18px; margin-bottom:16px; color:var(--fail);">
@@ -1073,11 +1100,22 @@ _DASHBOARD_JS_TEMPLATE = r"""
           ${prov.non_standard_codes_detected.map(c => `<code>${escapeHtml(c)}</code> `).join('') || '<span style="color:var(--pass);">No invalid codes</span>'}
         </div>
       `;
-      document.getElementById('drawer-overlay').style.display = 'flex';
+      const overlay = document.getElementById('drawer-overlay');
+      overlay.style.display = 'flex';
+      const closeBtn = document.getElementById('drawer-close-btn');
+      if (closeBtn) closeBtn.focus();
     }
 
     function closeDrawer() {
       document.getElementById('drawer-overlay').style.display = 'none';
+      if (lastDrawerTrigger && typeof lastDrawerTrigger.focus === 'function') {
+        lastDrawerTrigger.focus();
+      }
+      lastDrawerTrigger = null;
+    }
+
+    function sanitizeFilenameToken(val, fallback) {
+      return String(val || '').toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || fallback;
     }
 
     function downloadBlob(content, mimeType, ext) {
@@ -1085,7 +1123,9 @@ _DASHBOARD_JS_TEMPLATE = r"""
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `scorecard_${APP_DATA.report.plan_name.toLowerCase().replace(/\s+/g, '_')}_${APP_DATA.report.evaluated_period}.${ext}`;
+      const planToken = sanitizeFilenameToken(APP_DATA.report.plan_name, 'plan');
+      const periodToken = sanitizeFilenameToken(APP_DATA.report.evaluated_period, 'period');
+      a.download = `scorecard_${planToken}_${periodToken}.${ext}`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
@@ -1110,11 +1150,45 @@ _DASHBOARD_JS_TEMPLATE = r"""
       }
     }
 
-    function copyText(elemId) {
-      const text = document.getElementById(elemId).textContent;
-      navigator.clipboard.writeText(text).then(() => {
-        alert('Copied to clipboard!');
-      });
+    function fallbackCopyText(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      let copied = false;
+      try {
+        copied = document.execCommand('copy');
+      } catch (e) {
+        copied = false;
+      } finally {
+        document.body.removeChild(ta);
+      }
+      return copied;
+    }
+
+    function flashCopyFeedback(btn, label) {
+      if (!btn) return;
+      const orig = btn.dataset.origLabel || btn.textContent;
+      btn.dataset.origLabel = orig;
+      btn.textContent = label;
+      setTimeout(() => { btn.textContent = orig; }, 1600);
+    }
+
+    function copyText(elemId, btn) {
+      const elem = document.getElementById(elemId);
+      if (!elem) return;
+      const text = elem.textContent;
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(text).then(
+          () => flashCopyFeedback(btn, '✅ Copied!'),
+          () => flashCopyFeedback(btn, fallbackCopyText(text) ? '✅ Copied!' : '⚠️ Copy unavailable')
+        );
+      } else {
+        flashCopyFeedback(btn, fallbackCopyText(text) ? '✅ Copied!' : '⚠️ Copy unavailable');
+      }
     }
 """
 
@@ -1200,6 +1274,9 @@ class CanvasDashboardGenerator:
             if self.rubric is not None
             else DEFAULT_OVERALL_PASS_THRESHOLD
         )
+        if not math.isfinite(target_thresh):
+            raise ValueError(f"Non-finite overall_pass_threshold: {target_thresh!r}")
+        slider_min = min(50, max(0, int(target_thresh)))
 
         escaped_plan_name = _escape_html(rep.plan_name)
         escaped_rubric_id = _escape_html(rep.rubric_id)
@@ -1271,8 +1348,8 @@ class CanvasDashboardGenerator:
             </svg>
           </button>
         </div>
-        <button class="btn btn-outline" onclick="exportData('json')">📥 Export JSON</button>
-        <button class="btn btn-outline" onclick="exportData('csv')">📄 Export CSV</button>
+        <button type="button" class="btn btn-outline" onclick="exportData('json')">📥 Export JSON</button>
+        <button type="button" class="btn btn-outline" onclick="exportData('csv')">📄 Export CSV</button>
         <span class="badge" id="header-status-badge" style="background:{header_badge_bg}; color:white; font-size:0.9rem; padding:6px 14px;">
           {escaped_overall_status} ({rep.overall_p4p_score}%)
         </span>
@@ -1280,15 +1357,15 @@ class CanvasDashboardGenerator:
     </header>
 
     <!-- Navigation Tabs -->
-    <nav class="nav-tabs">
-      <button class="tab-btn active" onclick="switchTab('tab-overview', this)">📊 Executive P4P Dashboard</button>
-      <button class="tab-btn" onclick="switchTab('tab-graph', this)">🕸️ Clinical Knowledge Graph</button>
-      <button class="tab-btn" onclick="switchTab('tab-drift', this)">⚖️ Regulatory & Rubric Drift ({len(rep.drift_alerts)})</button>
-      <button class="tab-btn" onclick="switchTab('tab-remediation', this)">🛠️ Provider Remediation & SQL</button>
+    <nav class="nav-tabs" role="tablist" aria-label="Dashboard sections">
+      <button type="button" class="tab-btn active" role="tab" aria-selected="true" aria-controls="tab-overview" onclick="switchTab('tab-overview', this)">📊 Executive P4P Dashboard</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-graph" onclick="switchTab('tab-graph', this)">🕸️ Clinical Knowledge Graph</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-drift" onclick="switchTab('tab-drift', this)">⚖️ Regulatory & Rubric Drift ({len(rep.drift_alerts)})</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-remediation" onclick="switchTab('tab-remediation', this)">🛠️ Provider Remediation & SQL</button>
     </nav>
 
     <!-- TAB 1: EXECUTIVE DASHBOARD -->
-    <div id="tab-overview" class="tab-pane active">
+    <div id="tab-overview" class="tab-pane active" role="tabpanel">
       <!-- KPI Grid -->
       <div class="kpi-grid">
         <div class="kpi-card">
@@ -1320,8 +1397,8 @@ class CanvasDashboardGenerator:
           <p>Dynamically adjust the health plan's required pass threshold to model provider network compliance impact.</p>
         </div>
         <div class="sim-controls">
-          <label style="font-size:0.85rem; font-weight:600;">Pass Threshold:</label>
-          <input type="range" class="sim-slider" id="threshold-slider" min="50" max="100" step="0.5" value="{target_thresh}" oninput="updateThresholdSim(this.value)">
+          <label for="threshold-slider" style="font-size:0.85rem; font-weight:600;">Pass Threshold:</label>
+          <input type="range" class="sim-slider" id="threshold-slider" min="{slider_min}" max="100" step="0.5" value="{target_thresh}" oninput="updateThresholdSim(this.value)">
           <span class="sim-badge" id="sim-thresh-display">{target_thresh}%</span>
         </div>
       </div>
@@ -1359,11 +1436,11 @@ class CanvasDashboardGenerator:
           <h2 class="card-title">Hospital & Facility Quality Matrix</h2>
         </div>
         <div class="filter-bar">
-          <input type="text" class="search-input" id="prov-search" placeholder="🔍 Search facility name, EHR, or issue..." oninput="renderProviders()">
-          <select class="select-input" id="ehr-filter" onchange="renderProviders()">
+          <input type="text" class="search-input" id="prov-search" aria-label="Search facilities, EHR systems, or issues" placeholder="🔍 Search facility name, EHR, or issue..." oninput="renderProviders()">
+          <select class="select-input" id="ehr-filter" aria-label="Filter by EHR system" onchange="renderProviders()">
             <option value="ALL">All EHR Systems</option>
           </select>
-          <select class="select-input" id="status-filter" onchange="renderProviders()">
+          <select class="select-input" id="status-filter" aria-label="Filter by compliance status" onchange="renderProviders()">
             <option value="ALL">All Statuses</option>
             <option value="PASS">PASS Only</option>
             <option value="WARNING">WARNING Only</option>
@@ -1393,22 +1470,22 @@ class CanvasDashboardGenerator:
     </div>
 
     <!-- TAB 2: CLINICAL KNOWLEDGE GRAPH -->
-    <div id="tab-graph" class="tab-pane">
+    <div id="tab-graph" class="tab-pane" role="tabpanel">
       <div class="graph-wrapper">
         <div id="cy-container">
           <div id="cy-canvas" style="width:100%; height:100%;"></div>
           <div class="graph-toolbar">
-            <select class="select-input" id="graph-layout-select" onchange="changeGraphLayout(this.value)">
+            <select class="select-input" id="graph-layout-select" aria-label="Knowledge graph layout" onchange="changeGraphLayout(this.value)">
               <option value="cose">Force-Directed Layout</option>
               <option value="breadthfirst">Hierarchical Tree</option>
               <option value="concentric">Concentric Rings</option>
               <option value="circle">Circular Ring</option>
             </select>
-            <select class="select-input" id="graph-category-filter" onchange="filterGraphCategory(this.value)">
+            <select class="select-input" id="graph-category-filter" aria-label="Filter knowledge graph category" onchange="filterGraphCategory(this.value)">
               <option value="ALL">All Categories</option>
 {_GRAPH_CATEGORY_OPTIONS_HTML}
             </select>
-            <button class="btn btn-secondary" onclick="resetGraphView()">🔄 Center & Fit</button>
+            <button type="button" class="btn btn-secondary" onclick="resetGraphView()">🔄 Center & Fit</button>
           </div>
           <div class="graph-legend">
 {_GRAPH_LEGEND_ITEMS_HTML}
@@ -1422,7 +1499,7 @@ class CanvasDashboardGenerator:
     </div>
 
     <!-- TAB 3: REGULATORY DRIFT EXPLORER -->
-    <div id="tab-drift" class="tab-pane">
+    <div id="tab-drift" class="tab-pane" role="tabpanel">
       <div class="card">
         <div class="card-header">
           <h2 class="card-title">Regulatory & Health Plan Rubric Drift Analysis</h2>
@@ -1437,13 +1514,13 @@ class CanvasDashboardGenerator:
     </div>
 
     <!-- TAB 4: REMEDIATION & CODE STUDIO -->
-    <div id="tab-remediation" class="tab-pane">
+    <div id="tab-remediation" class="tab-pane" role="tabpanel">
       <div class="card">
         <div class="card-header">
           <h2 class="card-title">Provider Remediation Action Plan Generator</h2>
         </div>
         <div style="display:flex; gap:12px; align-items:center; margin-bottom:16px;">
-          <label style="font-size:0.88rem; font-weight:600;">Select Facility:</label>
+          <label for="remediation-facility-select" style="font-size:0.88rem; font-weight:600;">Select Facility:</label>
           <select class="select-input" id="remediation-facility-select" onchange="generateRemediationMemo()">
             <!-- Populated via JS -->
           </select>
@@ -1458,7 +1535,7 @@ class CanvasDashboardGenerator:
           <h2 class="card-title">BigQuery Gold View DDL</h2>
         </div>
         <div class="code-box">
-          <button class="copy-btn" onclick="copyText('bq-sql-code')">📋 Copy SQL</button>
+          <button type="button" class="copy-btn" onclick="copyText('bq-sql-code', this)">📋 Copy SQL</button>
           <pre id="bq-sql-code">{escaped_sql_view}</pre>
         </div>
       </div>
@@ -1468,7 +1545,7 @@ class CanvasDashboardGenerator:
           <h2 class="card-title">Looker LookML Semantic Layer</h2>
         </div>
         <div class="code-box">
-          <button class="copy-btn" onclick="copyText('lookml-code')">📋 Copy LookML</button>
+          <button type="button" class="copy-btn" onclick="copyText('lookml-code', this)">📋 Copy LookML</button>
           <pre id="lookml-code">{escaped_lookml}</pre>
         </div>
       </div>
@@ -1477,10 +1554,10 @@ class CanvasDashboardGenerator:
 
   <!-- Provider Detail Drawer -->
   <div class="drawer-overlay" id="drawer-overlay" onclick="closeDrawer()">
-    <div class="drawer" id="drawer-content" onclick="event.stopPropagation()">
+    <div class="drawer" id="drawer-content" role="dialog" aria-modal="true" aria-labelledby="drawer-title" onclick="event.stopPropagation()">
       <div class="drawer-header">
         <h3 id="drawer-title" style="font-size:1.1rem;">Facility Details</h3>
-        <button class="close-btn" onclick="closeDrawer()">&times;</button>
+        <button type="button" id="drawer-close-btn" class="close-btn" aria-label="Close facility details" onclick="closeDrawer()">&times;</button>
       </div>
       <div id="drawer-body" style="font-size:0.88rem;"></div>
     </div>

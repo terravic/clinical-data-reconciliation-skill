@@ -114,7 +114,7 @@ class ClinicalDataReconciler:
     ) -> List[ProviderScore]:
         all_provider_ids = sorted(set(hl7_provider_stats).union(ccda_provider_stats))
         pass_threshold = self.rubric.overall_pass_threshold
-        warn_threshold = pass_threshold - DEFAULT_WARNING_MARGIN
+        warn_threshold = round(pass_threshold - DEFAULT_WARNING_MARGIN, 4)
         return [
             self._build_single_provider_score(
                 provider_id,
@@ -145,29 +145,33 @@ class ClinicalDataReconciler:
 
         hl7_rule = self.rubric.get_rule_by_domain(DomainType.HL7_DISCHARGE_DISPOSITION)
         hl7_weight = self.rubric.get_effective_weight(hl7_rule) if hl7_rule else 0.0
+        hl7_evaluated = 0
         if hl7_rule:
             hl7_score, hl7_provider_stats = HL7DispositionEvaluator.evaluate_records(
                 hl7_records, hl7_rule
             )
+            hl7_evaluated = hl7_score.total_evaluated
             field_scores.append(hl7_score)
-            if hl7_score.total_evaluated > 0:
+            if hl7_evaluated > 0:
                 evaluated_weighted_scores.append((hl7_score.field_quality_percent, hl7_weight))
 
         ccda_rule = self.rubric.get_rule_by_domain(DomainType.CCDA_MEDICATION_RXNORM)
         ccda_weight = self.rubric.get_effective_weight(ccda_rule) if ccda_rule else 0.0
+        ccda_evaluated = 0
         if ccda_rule:
             ccda_score, ccda_provider_stats = CCDAMedicationEvaluator.evaluate_records(
                 ccda_records, ccda_rule
             )
+            ccda_evaluated = ccda_score.total_evaluated
             field_scores.append(ccda_score)
-            if ccda_score.total_evaluated > 0:
+            if ccda_evaluated > 0:
                 evaluated_weighted_scores.append((ccda_score.field_quality_percent, ccda_weight))
 
         overall_score = _weighted_score(evaluated_weighted_scores)
         overall_status = ComplianceStatus.from_score(
             overall_score,
             self.rubric.overall_pass_threshold,
-            self.rubric.overall_pass_threshold - DEFAULT_WARNING_MARGIN,
+            round(self.rubric.overall_pass_threshold - DEFAULT_WARNING_MARGIN, 4),
         )
 
         provider_scores = self._build_provider_scores(
@@ -195,8 +199,8 @@ class ClinicalDataReconciler:
             rubric_version=self.rubric.version,
             uscdi_version=self.rubric.uscdi_version,
             evaluated_period=evaluated_period,
-            total_hl7_evaluated=len(hl7_records),
-            total_ccda_evaluated=len(ccda_records),
+            total_hl7_evaluated=hl7_evaluated,
+            total_ccda_evaluated=ccda_evaluated,
             overall_p4p_score=overall_score,
             overall_status=overall_status,
             field_scores=field_scores,

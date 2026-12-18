@@ -79,6 +79,57 @@ class TestRuleIngestion(unittest.TestCase):
             self.assertNotIn("HL7", rubric.field_rules[0].allowed_codes)
             self.assertEqual(rubric.field_rules[0].warning_valid_percent, 82.0)
 
+        # Nested function calls inside MATCH(...) must still extract the array literal
+        nested_payload = {
+            **payload,
+            "legacy_rules": [
+                {
+                    **payload["legacy_rules"][0],
+                    "vba_formula": '=IF(ISNUMBER(MATCH(TRIM(UPPER(M2)), {"01","06","20"}, 0)), 1, 0)',
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            vba_path = Path(tmp_dir) / "vba_nested.json"
+            vba_path.write_text(json.dumps(nested_payload), encoding="utf-8")
+            rubric = RuleIngestionEngine.parse_legacy_vba_rules(vba_path)
+            self.assertEqual(rubric.field_rules[0].allowed_codes, ["01", "06", "20"])
+
+    def test_parser_rejects_non_finite_bool_negative_vba_weight_and_empty_paths(self):
+        for bad_num in (float("nan"), float("inf"), float("-inf"), True, False):
+            with self.assertRaises(ValueError):
+                RuleIngestionEngine.parse_rubric_dict({"overall_pass_threshold": bad_num})
+            with self.assertRaises(ValueError):
+                RuleIngestionEngine.parse_rubric_dict(
+                    {"field_rules": [{"field_id": "F1", "domain": "hl7_discharge_disposition", "weight": bad_num}]}
+                )
+            with self.assertRaises(ValueError):
+                RuleIngestionEngine.parse_rubric_dict({"scoring_weights": {"F1": bad_num}})
+
+        with self.assertRaises(ValueError):
+            RuleIngestionEngine.parse_rubric_dict({"scoring_weights": {"F1": None}})
+
+        with self.assertRaises(ValueError):
+            RuleIngestionEngine.load_rubric_from_file("")
+        with self.assertRaises(ValueError):
+            RuleIngestionEngine.load_uscdi_spec("   ")
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            vba_path = Path(tmp_dir) / "neg_weight.json"
+            vba_path.write_text(
+                json.dumps(
+                    {
+                        "plan_id": "VBA-NEG",
+                        "legacy_rules": [
+                            {"target_column": "PV1_36", "approved_code_list": ["01"], "weight": -0.5}
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                RuleIngestionEngine.parse_legacy_vba_rules(vba_path)
+
     def test_parser_fails_closed_on_invalid_domain_and_malformed_shapes(self):
         with self.assertRaises(ValueError):
             RuleIngestionEngine.parse_rubric_dict(None)

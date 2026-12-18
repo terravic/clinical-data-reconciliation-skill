@@ -203,6 +203,33 @@ class TestEvaluators(unittest.TestCase):
         self.assertEqual(z_report.overall_p4p_score, 0.0)
         self.assertEqual(z_report.provider_scores[0].combined_p4p_score, 0.0)
 
+    def test_reconciler_warning_threshold_float_parity_and_unevaluated_domain_count(self):
+        # 64.4 - 10.0 is 54.400000000000006 in IEEE 754; rounding to 4 decimals keeps parity with BigQuery SQL
+        hl7_only_rubric = HealthPlanRubric(
+            rubric_id="R-FLOAT",
+            plan_id="P-FLOAT",
+            plan_name="Float Parity Plan",
+            version="1.0",
+            effective_date="2026-01-01",
+            uscdi_version="v2",
+            overall_pass_threshold=64.4,
+            field_rules=[
+                FieldValidationRule("F_HL7", "HL7", DomainType.HL7_DISCHARGE_DISPOSITION, "PV1-36", "HL7", ["01"]),
+            ],
+        )
+        # 68 valid out of 125 = 54.40%
+        hl7_recs = [{"facility_id": "H1", "discharge_disposition_code": "01"}] * 68 + [
+            {"facility_id": "H1", "discharge_disposition_code": "99"}
+        ] * 57
+        # C-CDA records passed when rubric has no C-CDA rule must report total_ccda_evaluated == 0
+        ccda_recs = [{"facility_id": "H1", "medication_code": "866514"}]
+        report = ClinicalDataReconciler(rubric=hl7_only_rubric).reconcile(hl7_recs, ccda_recs)
+        self.assertEqual(report.overall_p4p_score, 54.4)
+        self.assertEqual(report.overall_status, ComplianceStatus.WARNING)
+        self.assertEqual(report.provider_scores[0].status, ComplianceStatus.WARNING)
+        self.assertEqual(report.total_hl7_evaluated, 125)
+        self.assertEqual(report.total_ccda_evaluated, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

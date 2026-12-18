@@ -11,9 +11,13 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from clinical_reconciliation.rules.models import (
+    ComplianceStatus,
     DomainType,
+    FieldScore,
     FieldValidationRule,
     HealthPlanRubric,
+    ProviderScore,
+    ReconciliationReport,
 )
 from clinical_reconciliation.rules.parser import RuleIngestionEngine
 from clinical_reconciliation.engine.reconciler import ClinicalDataReconciler
@@ -189,6 +193,54 @@ class TestCanvasAndKnowledgeGraph(unittest.TestCase):
         self.assertEqual(hl7_edge["label"], "100%")
         self.assertEqual(ccda_edge["label"], "0%")
 
+    def test_knowledge_graph_handles_whitespace_only_metadata_without_crashing(self):
+        report = ReconciliationReport(
+            report_id="REC-WS",
+            rubric_id="R-WS",
+            plan_name="   ",
+            rubric_version="1.0",
+            uscdi_version="v3",
+            evaluated_period="2026-01",
+            total_hl7_evaluated=1,
+            total_ccda_evaluated=0,
+            overall_p4p_score=50.0,
+            overall_status=ComplianceStatus.FAIL,
+            field_scores=[
+                FieldScore(
+                    field_id="F_SDOH",
+                    field_name="   ",
+                    domain=DomainType.DEMOGRAPHICS_USCDI,
+                    total_evaluated=1,
+                    valid_count=0,
+                    invalid_count=1,
+                    missing_count=0,
+                    field_quality_percent=0.0,
+                    target_threshold=90.0,
+                    status=ComplianceStatus.FAIL,
+                )
+            ],
+            provider_scores=[
+                ProviderScore(
+                    provider_id="P-WS",
+                    provider_name="   ",
+                    facility_type="Hospital",
+                    ehr_system="   ",
+                    total_records=1,
+                    hl7_records=1,
+                    ccda_records=0,
+                    hl7_disposition_score=0.0,
+                    ccda_rxnorm_score=0.0,
+                    combined_p4p_score=0.0,
+                    status=ComplianceStatus.FAIL,
+                    non_standard_codes_detected=["   "],
+                )
+            ],
+        )
+        graph = ClinicalKnowledgeGraphBuilder.build_graph(report)
+        self.assertTrue(any(n["type"] == "provider" for n in graph["nodes"]))
+        self.assertFalse(any(n["type"] == "ehr_vendor" for n in graph["nodes"]))
+        self.assertTrue(any(n["type"] == "violation" and n["label"] == "ERR" for n in graph["nodes"]))
+
     def test_canvas_dashboard_generation_threshold_sri_and_tab4(self):
         report, rubric, uscdi = self._build_sample_report()
 
@@ -297,6 +349,14 @@ class TestCanvasAndKnowledgeGraph(unittest.TestCase):
                 self.assertIn("prefers-color-scheme: dark", doc)
                 self.assertIn("localStorage.getItem('clinical-dashboard-theme')", doc)
                 self.assertIn("buildCytoscapeStyles", doc)
+                self.assertIn("fallbackCopyText", doc)
+                self.assertIn("evt.key === 'Escape'", doc)
+                self.assertIn('role="dialog"', doc)
+                self.assertIn('role="tablist"', doc)
+                self.assertIn('for="threshold-slider"', doc)
+                self.assertIn("p.non_compliant_reasons", doc)
+                self.assertIn("elements(':visible')", doc)
+                self.assertIn("Math.round((passThreshold - WARNING_MARGIN)", doc)
 
                 parser = _ThemeSelectorParser()
                 parser.feed(doc)
@@ -321,6 +381,11 @@ class TestCanvasAndKnowledgeGraph(unittest.TestCase):
                     self.assertNotIn("onclick", attrs)
                     self.assertEqual(btn["svg_count"], 1)
                     self.assertEqual("".join(btn["text"]).strip(), "")
+
+        # Non-finite overall_pass_threshold fails closed before JS interpolation
+        nan_rubric = HealthPlanRubric(**{**rubric.__dict__, "overall_pass_threshold": float("nan")})
+        with self.assertRaises(ValueError):
+            CanvasDashboardGenerator(report, nan_rubric, uscdi).generate_html()
 
 
 if __name__ == "__main__":
