@@ -7,11 +7,34 @@ validation criteria, evaluation results, drift alerts, and provider scorecards.
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
+import math
 from typing import Any, Dict, List, Optional
 
 RXNORM_OID = "2.16.840.1.113883.6.88"
 DEFAULT_OVERALL_PASS_THRESHOLD = 85.0
 DEFAULT_WARNING_MARGIN = 10.0
+
+
+def validate_finite_float(
+    value: Any, label: str, *, min_value: Optional[float] = None
+) -> float:
+    """Validates and coerces a non-boolean finite float, optionally enforcing a lower bound."""
+    if isinstance(value, bool):
+        raise ValueError(f"Expected numeric value for {label!r}, got bool")
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"Invalid numeric value for {label!r}: {value!r}") from exc
+    if not math.isfinite(parsed):
+        raise ValueError(f"Expected finite number for {label!r}, got {value!r}")
+    if min_value is not None and parsed < min_value:
+        raise ValueError(f"{label!r} must be >= {min_value}, got {parsed}")
+    return parsed
+
+
+def overall_warning_threshold(pass_threshold: float) -> float:
+    """Computes the overall WARNING cutoff rounded to 4 decimals to prevent IEEE-754 drift vs BigQuery SQL/JS."""
+    return round(pass_threshold - DEFAULT_WARNING_MARGIN, 4)
 
 
 class DomainType(str, Enum):

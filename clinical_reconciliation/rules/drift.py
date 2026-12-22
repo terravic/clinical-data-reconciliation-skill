@@ -94,9 +94,7 @@ def _compare_field_rule(
 
     old_eff_w = old_rubric.get_effective_weight(old_rule)
     new_eff_w = new_rubric.get_effective_weight(new_rule)
-    if not math.isclose(old_eff_w, new_eff_w, rel_tol=0.0, abs_tol=_WEIGHT_ABS_TOL) or not math.isclose(
-        old_rule.weight, new_rule.weight, rel_tol=0.0, abs_tol=_WEIGHT_ABS_TOL
-    ):
+    if not math.isclose(old_eff_w, new_eff_w, rel_tol=0.0, abs_tol=_WEIGHT_ABS_TOL):
         alerts.append(
             DriftAlert(
                 drift_type=DriftType.WEIGHTING_ADJUSTED,

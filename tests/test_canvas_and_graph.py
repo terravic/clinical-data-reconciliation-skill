@@ -3,12 +3,15 @@ Tests for Canvas Dashboard and Clinical Knowledge Graph Visualization.
 Compatible with both standard python -m unittest and pytest.
 """
 
+import base64
+import hashlib
 import json
 import re
 import tempfile
 import unittest
 from html.parser import HTMLParser
 from pathlib import Path
+from unittest import mock
 
 from clinical_reconciliation.rules.models import (
     ComplianceStatus,
@@ -21,7 +24,12 @@ from clinical_reconciliation.rules.models import (
 )
 from clinical_reconciliation.rules.parser import RuleIngestionEngine
 from clinical_reconciliation.engine.reconciler import ClinicalDataReconciler
-from clinical_reconciliation.visualization.knowledge_graph import ClinicalKnowledgeGraphBuilder
+from clinical_reconciliation.visualization import canvas_dashboard as canvas_dashboard_mod
+from clinical_reconciliation.visualization import scorecard as scorecard_mod
+from clinical_reconciliation.visualization.knowledge_graph import (
+    ClinicalKnowledgeGraphBuilder,
+    _slugify,
+)
 from clinical_reconciliation.visualization.canvas_dashboard import CanvasDashboardGenerator
 from clinical_reconciliation.visualization.scorecard import ScorecardGenerator
 
@@ -34,6 +42,57 @@ def _extract_embedded_json(html_content: str) -> dict:
     start_idx = html_content.index(start_tag) + len(start_tag)
     end_idx = html_content.index("</script>", start_idx)
     return json.loads(html_content[start_idx:end_idx].strip())
+
+
+class _SecurityHtmlParser(HTMLParser):
+    """Collects CSP meta content, executable inline scripts, inline styles, and inline attrs."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=False)
+        self.csp_values = []
+        self.inline_event_handlers = []
+        self.inline_style_attrs = []
+        self.inline_scripts = []
+        self.inline_styles = []
+        self._in_exec_script = False
+        self._script_chunks = []
+        self._in_style = False
+        self._style_chunks = []
+
+    def handle_starttag(self, tag, attrs):
+        attr_map = dict(attrs)
+        for name, _ in attrs:
+            lowered = name.lower()
+            if lowered.startswith("on"):
+                self.inline_event_handlers.append((tag, name))
+            elif lowered == "style":
+                self.inline_style_attrs.append((tag, name))
+        if tag == "meta" and (attr_map.get("http-equiv") or "").lower() == "content-security-policy":
+            self.csp_values.append(attr_map.get("content", ""))
+        elif tag == "script":
+            script_type = (attr_map.get("type") or "").lower()
+            if "src" not in attr_map and script_type in ("", "text/javascript", "application/javascript", "module"):
+                self._in_exec_script = True
+                self._script_chunks = []
+        elif tag == "style":
+            self._in_style = True
+            self._style_chunks = []
+
+    def handle_endtag(self, tag):
+        if tag == "script" and self._in_exec_script:
+            self.inline_scripts.append("".join(self._script_chunks))
+            self._in_exec_script = False
+            self._script_chunks = []
+        elif tag == "style" and self._in_style:
+            self.inline_styles.append("".join(self._style_chunks))
+            self._in_style = False
+            self._style_chunks = []
+
+    def handle_data(self, data):
+        if self._in_exec_script:
+            self._script_chunks.append(data)
+        elif self._in_style:
+            self._style_chunks.append(data)
 
 
 class _ThemeSelectorParser(HTMLParser):
@@ -112,6 +171,38 @@ class TestCanvasAndKnowledgeGraph(unittest.TestCase):
             evaluated_period="2026-01",
         )
         return report, rubric, uscdi
+
+    def _assert_strict_csp(self, doc: str) -> None:
+        sec_parser = _SecurityHtmlParser()
+        sec_parser.feed(doc)
+        self.assertEqual(sec_parser.inline_event_handlers, [])
+        self.assertEqual(sec_parser.inline_style_attrs, [])
+        self.assertEqual(len(sec_parser.csp_values), 1)
+
+        directives = {}
+        for part in sec_parser.csp_values[0].split(";"):
+            part = part.strip()
+            if not part:
+                continue
+            name, _, value = part.partition(" ")
+            directives[name] = value.strip()
+
+        for directive in ("default-src", "connect-src", "img-src", "object-src", "base-uri", "form-action"):
+            self.assertEqual(directives.get(directive), "'none'")
+
+        script_tokens = directives.get("script-src", "").split()
+        self.assertNotIn("'unsafe-inline'", script_tokens)
+        self.assertEqual(len(sec_parser.inline_scripts), 2)
+        for script_body in sec_parser.inline_scripts:
+            digest = base64.b64encode(hashlib.sha256(script_body.encode("utf-8")).digest()).decode("ascii")
+            self.assertIn(f"'sha256-{digest}'", script_tokens)
+
+        style_tokens = directives.get("style-src", "").split()
+        self.assertNotIn("'unsafe-inline'", style_tokens)
+        self.assertEqual(len(sec_parser.inline_styles), 1)
+        for style_body in sec_parser.inline_styles:
+            digest = base64.b64encode(hashlib.sha256(style_body.encode("utf-8")).digest()).decode("ascii")
+            self.assertIn(f"'sha256-{digest}'", style_tokens)
 
     def test_knowledge_graph_generation_and_unique_edge_ids(self):
         report, rubric, uscdi = self._build_sample_report()
@@ -254,9 +345,12 @@ class TestCanvasAndKnowledgeGraph(unittest.TestCase):
         self.assertIn('integrity="sha512-', html_content)
         self.assertIn('crossorigin="anonymous"', html_content)
         self.assertIn('id="cy-canvas"', html_content)
-        self.assertIn("switchTab('tab-overview', this)", html_content)
+        self.assertIn('data-tab-target="tab-overview"', html_content)
         self.assertNotIn("event.currentTarget", html_content)
         self.assertIn("URL.revokeObjectURL", html_content)
+
+        # Verify strict hash-pinned CSP and zero inline event/style attributes across the document
+        self._assert_strict_csp(html_content)
 
         # Threshold must initialize from rubric.overall_pass_threshold (85.0), NOT field_scores[0] (90.0)
         self.assertIn("let currentPassThreshold = 85.0;", html_content)
@@ -298,14 +392,37 @@ class TestCanvasAndKnowledgeGraph(unittest.TestCase):
         self.assertNotIn("</title><img src=x onerror=alert(1)>", html_content)
         self.assertNotIn("</SCRIPT>", html_content)
         self.assertNotIn("onclick=\"openDrawer(", html_content)
-        self.assertIn("data-provider-id=", html_content)
-        self.assertIn("function escapeHtml(", html_content)
+        self.assertNotIn(".innerHTML", html_content)
+        self.assertNotIn("function escapeHtml(", html_content)
+        self.assertIn("document.createElement", html_content)
+        self.assertIn(".replaceChildren(", html_content)
+        self.assertIn("providerId", html_content)
+        self.assertIn("NODE_DETAIL_RENDERERS = new Map(", html_content)
+        self.assertIn("'use strict';", html_content)
+        self.assertIn("csvNumericCell(", html_content)
+        self.assertNotIn("/^_+|_+$/g", html_content)
 
         # Embedded JSON island must still decode cleanly to exact original strings
         parsed = _extract_embedded_json(html_content)
         self.assertEqual(parsed["report"]["plan_name"], evil_plan)
         self.assertEqual(parsed["report"]["provider_scores"][0]["provider_name"], evil_hosp)
         self.assertEqual(parsed["report"]["provider_scores"][0]["provider_id"], evil_id)
+
+        # Malformed/injected numeric score fields fail closed before HTML interpolation
+        injected_style = "<style>body{display:none}</style>"
+        bad_thresh_fs = FieldScore(**{**report.field_scores[0].__dict__, "target_threshold": injected_style})
+        bad_thresh_report = ReconciliationReport(**{**report.__dict__, "field_scores": [bad_thresh_fs]})
+        with self.assertRaises(ValueError):
+            CanvasDashboardGenerator(bad_thresh_report, rubric).generate_html()
+
+        bad_pct_fs = FieldScore(**{**report.field_scores[0].__dict__, "field_quality_percent": injected_style})
+        bad_pct_report = ReconciliationReport(**{**report.__dict__, "field_scores": [bad_pct_fs]})
+        with self.assertRaises(ValueError):
+            CanvasDashboardGenerator(bad_pct_report, rubric).generate_html()
+
+        bad_overall_report = ReconciliationReport(**{**report.__dict__, "overall_p4p_score": injected_style})
+        with self.assertRaises(ValueError):
+            CanvasDashboardGenerator(bad_overall_report, rubric).generate_html()
 
     def test_scorecard_generator_with_canvas(self):
         report, rubric, uscdi = self._build_sample_report()
@@ -357,6 +474,8 @@ class TestCanvasAndKnowledgeGraph(unittest.TestCase):
                 self.assertIn("p.non_compliant_reasons", doc)
                 self.assertIn("elements(':visible')", doc)
                 self.assertIn("Math.round((passThreshold - WARNING_MARGIN)", doc)
+                self.assertNotIn(".innerHTML", doc)
+                self._assert_strict_csp(doc)
 
                 parser = _ThemeSelectorParser()
                 parser.feed(doc)
@@ -386,6 +505,57 @@ class TestCanvasAndKnowledgeGraph(unittest.TestCase):
         nan_rubric = HealthPlanRubric(**{**rubric.__dict__, "overall_pass_threshold": float("nan")})
         with self.assertRaises(ValueError):
             CanvasDashboardGenerator(report, nan_rubric, uscdi).generate_html()
+
+    def test_knowledge_graph_slugify_has_no_global_cache(self):
+        self.assertFalse(hasattr(_slugify, "cache_info"))
+
+    def test_scorecard_to_dict_artifact_resolution_and_single_pass_save_all(self):
+        report, rubric, uscdi = self._build_sample_report()
+        self.assertEqual(report.recommended_sql_view, "")
+        self.assertEqual(report.lookml_view_definition, "")
+
+        # to_dict() and to_json() resolve SQL/LookML without mutating the source report
+        scorecard = ScorecardGenerator(report, rubric=rubric, uscdi_spec=uscdi)
+        report_dict = scorecard.to_dict()
+        self.assertIn("CREATE OR REPLACE VIEW", report_dict["recommended_sql_view"])
+        self.assertIn("view: clinical_quality_scores", report_dict["lookml_view_definition"])
+        self.assertEqual(report.recommended_sql_view, "")
+        self.assertEqual(report.lookml_view_definition, "")
+
+        parsed_json = json.loads(scorecard.to_json())
+        self.assertEqual(parsed_json["recommended_sql_view"], report_dict["recommended_sql_view"])
+        self.assertEqual(parsed_json["lookml_view_definition"], report_dict["lookml_view_definition"])
+
+        # Fallback when rubric is None or evaluated_period is non-YYYY-MM
+        no_rubric_dict = ScorecardGenerator(report, rubric=None).to_dict()
+        self.assertEqual(no_rubric_dict["recommended_sql_view"], "")
+        self.assertEqual(no_rubric_dict["lookml_view_definition"], "")
+
+        custom_period_report = ReconciliationReport(**{**report.__dict__, "evaluated_period": "Q1-2026"})
+        custom_period_dict = ScorecardGenerator(custom_period_report, rubric=rubric).to_dict()
+        self.assertEqual(custom_period_dict["recommended_sql_view"], "")
+        self.assertEqual(custom_period_dict["lookml_view_definition"], "")
+
+        # save_all() resolves code artifacts once and reuses them in CanvasDashboardGenerator
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            with (
+                mock.patch.object(
+                    scorecard_mod,
+                    "resolve_code_artifacts",
+                    wraps=scorecard_mod.resolve_code_artifacts,
+                ) as scorecard_resolve,
+                mock.patch.object(
+                    canvas_dashboard_mod,
+                    "resolve_code_artifacts",
+                    wraps=canvas_dashboard_mod.resolve_code_artifacts,
+                ) as canvas_resolve,
+            ):
+                saved = scorecard.save_all(tmp_dir, base_name="single_pass_test")
+                self.assertEqual(scorecard_resolve.call_count, 1)
+                self.assertEqual(canvas_resolve.call_count, 0)
+                html_text = Path(saved["html"]).read_text(encoding="utf-8")
+                self.assertIn("CREATE OR REPLACE VIEW", html_text)
+                self.assertIn("view: clinical_quality_scores", html_text)
 
 
 if __name__ == "__main__":

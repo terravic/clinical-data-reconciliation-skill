@@ -3,15 +3,20 @@ Unit tests for Drift Detection (Module C), BigQuery SQL Generation (Module B/D),
 Compatible with both standard python -m unittest and pytest.
 """
 
+import csv
+import io
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 from clinical_reconciliation.rules.models import (
+    ComplianceStatus,
     DomainType,
     DriftType,
     FieldValidationRule,
     HealthPlanRubric,
+    ProviderScore,
+    ReconciliationReport,
     USCDISpecification,
 )
 from clinical_reconciliation.rules.parser import RuleIngestionEngine
@@ -49,6 +54,51 @@ class TestDriftAndBigQueryAndLooker(unittest.TestCase):
         # Deterministic sorted code list order in description
         code_alert = next(a for a in alerts if a.drift_type == DriftType.CODE_SET_CHANGED)
         self.assertIn("Added: ['50', '51']", code_alert.description)
+
+    def test_drift_effective_weight_only_detection(self):
+        base_rule = FieldValidationRule(
+            field_id="F_HL7",
+            field_name="HL7 Disp",
+            domain=DomainType.HL7_DISCHARGE_DISPOSITION,
+            target_path="PV1-36",
+            standard_vocabulary="HL7 Table 0112",
+            allowed_codes=["01"],
+            weight=0.5,
+        )
+        changed_raw_weight_rule = FieldValidationRule(**{**base_rule.__dict__, "weight": 0.9})
+
+        # Shadowed by scoring_weights -> effective weight unchanged (0.6 == 0.6), no WEIGHTING_ADJUSTED alert
+        old_shadowed = HealthPlanRubric(
+            rubric_id="R1",
+            plan_id="P1",
+            plan_name="Plan",
+            version="1.0",
+            effective_date="2026-01-01",
+            uscdi_version="v3",
+            field_rules=[base_rule],
+            scoring_weights={"F_HL7": 0.6},
+        )
+        new_shadowed = HealthPlanRubric(
+            rubric_id="R1",
+            plan_id="P1",
+            plan_name="Plan",
+            version="2.0",
+            effective_date="2026-02-01",
+            uscdi_version="v3",
+            field_rules=[changed_raw_weight_rule],
+            scoring_weights={"F_HL7": 0.6},
+        )
+        shadowed_alerts = DriftDetector.compare_rubrics(old_shadowed, new_shadowed)
+        self.assertFalse(any(a.drift_type == DriftType.WEIGHTING_ADJUSTED for a in shadowed_alerts))
+
+        # Without scoring_weights override -> effective weight changes (0.5 -> 0.9), emits WEIGHTING_ADJUSTED
+        old_unshadowed = HealthPlanRubric(**{**old_shadowed.__dict__, "scoring_weights": {}})
+        new_unshadowed = HealthPlanRubric(**{**new_shadowed.__dict__, "scoring_weights": {}})
+        unshadowed_alerts = DriftDetector.compare_rubrics(old_unshadowed, new_unshadowed)
+        weight_alerts = [a for a in unshadowed_alerts if a.drift_type == DriftType.WEIGHTING_ADJUSTED]
+        self.assertEqual(len(weight_alerts), 1)
+        self.assertEqual(weight_alerts[0].previous_value, 0.5)
+        self.assertEqual(weight_alerts[0].new_value, 0.9)
 
     def test_uscdi_drift_case_direction_and_sdoh(self):
         v2_spec = RuleIngestionEngine.load_uscdi_spec(SYNTHETIC_DIR / "rulesets" / "uscdi_v2_spec.json")
@@ -278,6 +328,78 @@ class TestDriftAndBigQueryAndLooker(unittest.TestCase):
                 scorecard.save_all(tmp_dir, base_name="../pwn")
             with self.assertRaises(ValueError):
                 scorecard.save_all(tmp_dir, base_name="/tmp/evil")
+
+    def test_scorecard_csv_neutralizes_formula_injection(self):
+        report = ReconciliationReport(
+            report_id="REC-CSV",
+            rubric_id="R-CSV",
+            plan_name="Plan CSV",
+            rubric_version="1.0",
+            uscdi_version="v3",
+            evaluated_period="2026-01",
+            total_hl7_evaluated=1,
+            total_ccda_evaluated=0,
+            overall_p4p_score=50.0,
+            overall_status=ComplianceStatus.FAIL,
+            provider_scores=[
+                ProviderScore(
+                    provider_id='=HYPERLINK("https://evil.example","Click")',
+                    provider_name="  +1+1",
+                    facility_type="\tHospital",
+                    ehr_system="@SUM(A1:A2)",
+                    total_records=10,
+                    hl7_records=10,
+                    ccda_records=0,
+                    hl7_disposition_score=50.0,
+                    ccda_rxnorm_score=0.0,
+                    combined_p4p_score=50.0,
+                    status=ComplianceStatus.FAIL,
+                    non_compliant_reasons=["-2+3", "normal"],
+                ),
+                ProviderScore(
+                    provider_id="\rCMD",
+                    provider_name="Safe Hospital",
+                    facility_type="Clinic",
+                    ehr_system="Epic",
+                    total_records=5,
+                    hl7_records=5,
+                    ccda_records=0,
+                    hl7_disposition_score=100.0,
+                    ccda_rxnorm_score=0.0,
+                    combined_p4p_score=100.0,
+                    status=ComplianceStatus.PASS,
+                ),
+                ProviderScore(
+                    provider_id="\t=1+1",
+                    provider_name="Hospital\t=1+1",
+                    facility_type="Clinic",
+                    ehr_system="Epic",
+                    total_records=5,
+                    hl7_records=5,
+                    ccda_records=0,
+                    hl7_disposition_score=100.0,
+                    ccda_rxnorm_score=0.0,
+                    combined_p4p_score=100.0,
+                    status=ComplianceStatus.PASS,
+                ),
+            ],
+        )
+        csv_text = ScorecardGenerator(report).to_csv()
+        # All cells (including leading or embedded tabs) must be double-quoted to prevent tab splitting
+        self.assertIn('"\'\t=1+1"', csv_text)
+        self.assertIn('"Hospital\t=1+1"', csv_text)
+        rows = list(csv.reader(io.StringIO(csv_text)))
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(rows[1][0], '\'=HYPERLINK("https://evil.example","Click")')
+        self.assertEqual(rows[1][1], "'  +1+1")
+        self.assertEqual(rows[1][2], "'\tHospital")
+        self.assertEqual(rows[1][3], "'@SUM(A1:A2)")
+        self.assertEqual(rows[1][9], "50.0")
+        self.assertEqual(rows[1][11], "'-2+3 | normal")
+        self.assertEqual(rows[2][0], "'\rCMD")
+        self.assertEqual(rows[2][1], "Safe Hospital")
+        self.assertEqual(rows[3][0], "'\t=1+1")
+        self.assertEqual(rows[3][1], "Hospital\t=1+1")
 
 
 if __name__ == "__main__":

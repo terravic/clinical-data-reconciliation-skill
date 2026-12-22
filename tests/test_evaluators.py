@@ -12,6 +12,7 @@ from clinical_reconciliation.rules.models import (
     HealthPlanRubric,
 )
 from clinical_reconciliation.rules.parser import RuleIngestionEngine
+from clinical_reconciliation.engine._common import build_field_score
 from clinical_reconciliation.engine.hl7_evaluator import HL7DispositionEvaluator
 from clinical_reconciliation.engine.ccda_evaluator import CCDAMedicationEvaluator
 from clinical_reconciliation.engine.reconciler import ClinicalDataReconciler
@@ -54,6 +55,10 @@ class TestEvaluators(unittest.TestCase):
         # Missing placeholder must not pollute unapproved-code remediation note
         unapproved_note = next(n for n in score.remediation_notes if "unapproved or legacy" in n)
         self.assertNotIn("[BLANK/MISSING]", unapproved_note)
+
+        # Numeric counts in build_field_score must be keyword-only to prevent transposition bugs
+        with self.assertRaises(TypeError):
+            build_field_score(rule, DomainType.HL7_DISCHARGE_DISPOSITION, 5, 3, 1, 1)
 
     def test_ccda_evaluator_rxnorm(self):
         is_valid, reason = CCDAMedicationEvaluator.is_valid_rxnorm("866514", "2.16.840.1.113883.6.88", "RxNorm")

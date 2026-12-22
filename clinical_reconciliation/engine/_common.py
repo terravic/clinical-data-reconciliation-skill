@@ -1,12 +1,30 @@
 """Shared internal helpers for HL7v2 and C-CDA quality evaluators."""
 
 from collections import Counter
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple, TypedDict
 
 from ..rules.models import ComplianceStatus, DomainType, FieldScore, FieldValidationRule
 
 NULL_SENTINELS = frozenset({"NULL", "NONE"})
 MISSING_CODE_LABEL = "[BLANK/MISSING]"
+
+
+class _RequiredProviderStatDict(TypedDict):
+    provider_id: str
+    provider_name: str
+    facility_type: str
+    ehr_system: str
+    total: int
+    valid: int
+    invalid: int
+    missing: int
+    invalid_codes: Counter[str]
+
+
+class ProviderStatDict(_RequiredProviderStatDict, total=False):
+    """Per-provider evaluation counters; `unmapped_examples` is populated only by C-CDA."""
+
+    unmapped_examples: List[str]
 
 
 def first_non_empty(rec: Dict[str, Any], keys: Tuple[str, ...], default: str) -> str:
@@ -44,27 +62,48 @@ def top_non_missing_codes(invalid_dist: Counter, limit: int = 5) -> List[Tuple[s
     ][:limit]
 
 
-def empty_field_score(rule: FieldValidationRule, domain: DomainType) -> FieldScore:
+def build_field_score(
+    rule: FieldValidationRule,
+    domain: DomainType,
+    *,
+    total_evaluated: int = 0,
+    valid_count: int = 0,
+    invalid_count: int = 0,
+    missing_count: int = 0,
+    invalid_dist: Optional[Counter] = None,
+    remediation_notes: Optional[List[str]] = None,
+) -> FieldScore:
+    """Builds a FieldScore, failing closed to FAIL when zero records were evaluated."""
+    quality_pct = percent(valid_count, total_evaluated)
+    status = (
+        ComplianceStatus.from_score(
+            quality_pct, rule.minimum_valid_percent, rule.warning_valid_percent
+        )
+        if total_evaluated > 0
+        else ComplianceStatus.FAIL
+    )
     return FieldScore(
         field_id=rule.field_id,
         field_name=rule.field_name,
         domain=domain,
-        total_evaluated=0,
-        valid_count=0,
-        invalid_count=0,
-        missing_count=0,
-        field_quality_percent=0.0,
+        total_evaluated=total_evaluated,
+        valid_count=valid_count,
+        invalid_count=invalid_count,
+        missing_count=missing_count,
+        field_quality_percent=quality_pct,
         target_threshold=rule.minimum_valid_percent,
-        status=ComplianceStatus.FAIL,
+        status=status,
+        invalid_code_distribution=dict(invalid_dist) if invalid_dist else {},
+        remediation_notes=remediation_notes if remediation_notes is not None else [],
     )
 
 
 def get_or_init_provider_stat(
-    provider_stats: Dict[str, Dict[str, Any]],
+    provider_stats: Dict[str, ProviderStatDict],
     rec: Dict[str, Any],
     *,
     include_unmapped: bool = False,
-) -> Dict[str, Any]:
+) -> ProviderStatDict:
     """Fetches or lazily initializes per-provider counters without re-parsing metadata on every record."""
     provider_id = first_non_empty(rec, ("facility_id", "provider_id"), "UNKNOWN_FACILITY")
     stats = provider_stats.get(provider_id)

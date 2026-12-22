@@ -16,7 +16,6 @@ from .rules.parser import RuleIngestionEngine
 from .rules.drift import DriftDetector
 from .engine.reconciler import ClinicalDataReconciler
 from .bigquery.view_updater import BigQueryViewUpdater
-from .visualization.canvas_dashboard import resolve_code_artifacts
 from .visualization.scorecard import ScorecardGenerator
 from .visualization.looker_sync import LookerSemanticLayerSync
 
@@ -96,8 +95,6 @@ def cmd_scan(args):
         evaluated_period=args.period,
         previous_rubric=previous_rubric,
     )
-
-    report.recommended_sql_view, report.lookml_view_definition = resolve_code_artifacts(report, rubric)
 
     scorecard = ScorecardGenerator(report, rubric=rubric, uscdi_spec=uscdi_spec)
     out_dir = Path(args.out_dir)

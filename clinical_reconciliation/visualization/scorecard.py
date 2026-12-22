@@ -7,17 +7,30 @@ and interactive HTML Canvas dashboards.
 import csv
 import io
 import json
+import math
 import re
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Optional, Union
 
 from ..rules.models import ComplianceStatus, HealthPlanRubric, ReconciliationReport, USCDISpecification
-from .canvas_dashboard import CanvasDashboardGenerator
+from .canvas_dashboard import CanvasDashboardGenerator, resolve_code_artifacts
 from .knowledge_graph import ClinicalKnowledgeGraphBuilder
 
 _INVALID_BASENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _MD_CELL_ESCAPE_TABLE = str.maketrans({"\\": "\\\\", "|": "\\|", "\n": " ", "\r": " "})
+_CSV_FORMULA_RE = re.compile(r"^[\t\r]|^[\s\x00-\x1f]*[=+\-@]")
+
+
+def _sanitize_csv_cell(value: Any) -> Any:
+    """Neutralizes spreadsheet formula prefixes (CWE-1236) in exported CSV cells."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if math.isfinite(value) and value >= 0:
+            return value
+    text = "" if value is None else str(value)
+    if _CSV_FORMULA_RE.match(text):
+        return f"'{text}"
+    return text
 
 
 def _escape_md_cell(value: Any) -> str:
@@ -52,7 +65,11 @@ class ScorecardGenerator:
         self.uscdi_spec = uscdi_spec
 
     def to_dict(self) -> dict:
-        return asdict(self.report)
+        report_dict = asdict(self.report)
+        sql_view_text, lookml_text = resolve_code_artifacts(self.report, self.rubric)
+        report_dict["recommended_sql_view"] = sql_view_text
+        report_dict["lookml_view_definition"] = lookml_text
+        return report_dict
 
     def to_json(self, indent: int = 2) -> str:
         return json.dumps(self.to_dict(), indent=indent)
@@ -65,7 +82,7 @@ class ScorecardGenerator:
     def to_csv(self) -> str:
         """Exports provider-level scorecard metrics to CSV."""
         output = io.StringIO()
-        writer = csv.writer(output)
+        writer = csv.writer(output, quoting=csv.QUOTE_ALL)
         writer.writerow([
             "Provider ID",
             "Provider Name",
@@ -82,18 +99,18 @@ class ScorecardGenerator:
         ])
         for p in self.report.provider_scores:
             writer.writerow([
-                p.provider_id,
-                p.provider_name,
-                p.facility_type,
-                p.ehr_system,
-                p.total_records,
-                p.hl7_records,
-                p.hl7_disposition_score,
-                p.ccda_records,
-                p.ccda_rxnorm_score,
-                p.combined_p4p_score,
-                p.status.value,
-                " | ".join(p.non_compliant_reasons),
+                _sanitize_csv_cell(p.provider_id),
+                _sanitize_csv_cell(p.provider_name),
+                _sanitize_csv_cell(p.facility_type),
+                _sanitize_csv_cell(p.ehr_system),
+                _sanitize_csv_cell(p.total_records),
+                _sanitize_csv_cell(p.hl7_records),
+                _sanitize_csv_cell(p.hl7_disposition_score),
+                _sanitize_csv_cell(p.ccda_records),
+                _sanitize_csv_cell(p.ccda_rxnorm_score),
+                _sanitize_csv_cell(p.combined_p4p_score),
+                _sanitize_csv_cell(p.status.value),
+                _sanitize_csv_cell(" | ".join(p.non_compliant_reasons)),
             ])
         return output.getvalue()
 

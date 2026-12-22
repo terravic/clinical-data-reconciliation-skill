@@ -5,10 +5,9 @@ into standardized HealthPlanRubric and FieldValidationRule objects.
 """
 
 import json
-import math
 import re
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Tuple, TypeVar, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 import yaml
 
 from .models import (
@@ -18,9 +17,9 @@ from .models import (
     HealthPlanRubric,
     RXNORM_OID,
     USCDISpecification,
+    validate_finite_float,
 )
 
-_T = TypeVar("_T")
 _VBA_MATCH_CALL_RE = re.compile(r"\bMATCH\s*\(", re.IGNORECASE)
 _VBA_QUOTED_CODE_RE = re.compile(r'"([A-Za-z0-9_-]+)"')
 
@@ -45,21 +44,32 @@ def _expect_dict(mapping: Dict[str, Any], key: str, context: str = "") -> Dict[s
     return value
 
 
-def _parse_finite_number(value: Any, key: str, caster: Callable[[Any], _T]) -> _T:
-    if isinstance(value, bool):
-        raise ValueError(f"Expected numeric value for {key!r}, got bool")
-    try:
-        parsed = caster(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"Invalid numeric value for {key!r}: {value!r}") from exc
-    if isinstance(parsed, float) and not math.isfinite(parsed):
-        raise ValueError(f"Expected finite number for {key!r}, got {value!r}")
-    return parsed
-
-
-def _get_number(mapping: Dict[str, Any], key: str, default: _T, caster: Callable[[Any], _T]) -> _T:
+def _get_float(
+    mapping: Dict[str, Any],
+    key: str,
+    default: float,
+    *,
+    min_value: Optional[float] = None,
+    label: Optional[str] = None,
+) -> float:
     value = mapping.get(key)
-    return _parse_finite_number(value, key, caster) if value is not None else default
+    return (
+        validate_finite_float(value, label or key, min_value=min_value)
+        if value is not None
+        else default
+    )
+
+
+def _get_int(mapping: Dict[str, Any], key: str, default: int) -> int:
+    value = mapping.get(key)
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        raise ValueError(f"Expected integer value for {key!r}, got bool")
+    try:
+        return int(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"Invalid integer value for {key!r}: {value!r}") from exc
 
 
 def _read_text_or_raise(file_path: Union[str, Path], label: str) -> str:
@@ -91,21 +101,22 @@ def _parse_field_rule(raw_rule: Any, idx: int) -> FieldValidationRule:
         raise ValueError(f"Expected field rule #{idx} to be a mapping/object, got {type(raw_rule).__name__}")
 
     field_id_raw = raw_rule.get("field_id")
-    domain_str = raw_rule.get("domain", "hl7_discharge_disposition")
+    domain_str = raw_rule.get("domain", DomainType.HL7_DISCHARGE_DISPOSITION.value)
     try:
         domain = DomainType(domain_str)
     except ValueError as exc:
         raise ValueError(f"Unsupported rule domain {domain_str!r} in field {field_id_raw!r}") from exc
 
-    raw_allowed = _expect_list(raw_rule, "allowed_codes", f"in field {field_id_raw!r}")
+    field_context = f"in field {field_id_raw!r}"
+    raw_allowed = _expect_list(raw_rule, "allowed_codes", field_context)
     allowed_codes = [str(c).strip() for c in raw_allowed]
 
-    raw_desc = _expect_dict(raw_rule, "code_descriptions", f"in field {field_id_raw!r}")
+    raw_desc = _expect_dict(raw_rule, "code_descriptions", field_context)
     code_desc = {str(k): str(v) for k, v in raw_desc.items()}
 
-    weight = _get_number(raw_rule, "weight", 1.0, float)
-    if weight < 0:
-        raise ValueError(f"Rule weight must be non-negative in field {field_id_raw!r}: {weight}")
+    weight = _get_float(
+        raw_rule, "weight", 1.0, min_value=0.0, label=f"weight {field_context}"
+    )
 
     return FieldValidationRule(
         field_id=str(field_id_raw or f"F_{idx}"),
@@ -116,8 +127,18 @@ def _parse_field_rule(raw_rule: Any, idx: int) -> FieldValidationRule:
         allowed_codes=allowed_codes,
         code_descriptions=code_desc,
         required=_parse_bool(raw_rule.get("required", True), "required"),
-        minimum_valid_percent=_get_number(raw_rule, "minimum_valid_percent", 90.0, float),
-        warning_valid_percent=_get_number(raw_rule, "warning_valid_percent", 80.0, float),
+        minimum_valid_percent=_get_float(
+            raw_rule,
+            "minimum_valid_percent",
+            90.0,
+            label=f"minimum_valid_percent {field_context}",
+        ),
+        warning_valid_percent=_get_float(
+            raw_rule,
+            "warning_valid_percent",
+            80.0,
+            label=f"warning_valid_percent {field_context}",
+        ),
         weight=weight,
         description=str(raw_rule.get("description") or ""),
     )
@@ -129,10 +150,9 @@ def _parse_scoring_weights(
     raw_weights = _expect_dict(data, "scoring_weights")
     scoring_weights: Dict[str, float] = {}
     for field_id, raw_weight in raw_weights.items():
-        weight_val = _parse_finite_number(raw_weight, f"scoring_weights.{field_id}", float)
-        if weight_val < 0:
-            raise ValueError(f"Scoring weight for {field_id!r} must be non-negative: {weight_val}")
-        scoring_weights[str(field_id)] = weight_val
+        scoring_weights[str(field_id)] = validate_finite_float(
+            raw_weight, f"scoring_weights.{field_id}", min_value=0.0
+        )
 
     if not scoring_weights and field_rules:
         total_w = sum(rule.weight for rule in field_rules)
@@ -208,7 +228,7 @@ class RuleIngestionEngine:
             version=str(raw_version) if raw_version is not None else "1.0",
             effective_date=str(data.get("effective_date") or "2026-01-01"),
             uscdi_version=str(data.get("uscdi_version") or "v2"),
-            overall_pass_threshold=_get_number(data, "overall_pass_threshold", DEFAULT_OVERALL_PASS_THRESHOLD, float),
+            overall_pass_threshold=_get_float(data, "overall_pass_threshold", DEFAULT_OVERALL_PASS_THRESHOLD),
             field_rules=field_rules,
             scoring_weights=_parse_scoring_weights(data, field_rules),
             metadata=_expect_dict(data, "metadata"),
@@ -226,7 +246,7 @@ class RuleIngestionEngine:
 
         return USCDISpecification(
             version=str(data.get("version") or "v2"),
-            release_year=_get_number(data, "release_year", 2021, int),
+            release_year=_get_int(data, "release_year", 2021),
             mandatory_data_classes=[str(c) for c in raw_classes],
             medication_terminology=str(data.get("medication_terminology") or "RxNorm"),
             discharge_disposition_required=_parse_bool(
@@ -263,13 +283,14 @@ class RuleIngestionEngine:
             field_name = str(legacy_rule.get("field_name") or column_target)
             domain, target_path, std_vocab = _infer_legacy_domain(column_target, field_name)
 
-            allowed_codes = _expect_list(legacy_rule, "approved_code_list", f"in legacy rule #{idx}")
+            legacy_context = f"in legacy rule #{idx}"
+            allowed_codes = _expect_list(legacy_rule, "approved_code_list", legacy_context)
             if not allowed_codes:
                 allowed_codes = _extract_vba_match_codes(formula)
 
-            weight = _get_number(legacy_rule, "weight", 1.0, float)
-            if weight < 0:
-                raise ValueError(f"Rule weight must be non-negative in legacy rule #{idx}: {weight}")
+            weight = _get_float(
+                legacy_rule, "weight", 1.0, min_value=0.0, label=f"weight {legacy_context}"
+            )
 
             field_rules.append(
                 FieldValidationRule(
@@ -280,8 +301,18 @@ class RuleIngestionEngine:
                     standard_vocabulary=std_vocab,
                     allowed_codes=[str(c).strip() for c in allowed_codes],
                     required=True,
-                    minimum_valid_percent=_get_number(legacy_rule, "pass_threshold_percent", 90.0, float),
-                    warning_valid_percent=_get_number(legacy_rule, "warning_valid_percent", 80.0, float),
+                    minimum_valid_percent=_get_float(
+                        legacy_rule,
+                        "pass_threshold_percent",
+                        90.0,
+                        label=f"pass_threshold_percent {legacy_context}",
+                    ),
+                    warning_valid_percent=_get_float(
+                        legacy_rule,
+                        "warning_valid_percent",
+                        80.0,
+                        label=f"warning_valid_percent {legacy_context}",
+                    ),
                     weight=weight,
                     description=f"Migrated from VBA formula: {formula}",
                 )
@@ -294,7 +325,7 @@ class RuleIngestionEngine:
             version="1.0-MIGRATED",
             effective_date="2026-01-01",
             uscdi_version="v2",
-            overall_pass_threshold=_get_number(data, "overall_pass_threshold", DEFAULT_OVERALL_PASS_THRESHOLD, float),
+            overall_pass_threshold=_get_float(data, "overall_pass_threshold", DEFAULT_OVERALL_PASS_THRESHOLD),
             field_rules=field_rules,
             metadata={"legacy_macro_source": macro_name},
         )

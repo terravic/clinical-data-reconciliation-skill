@@ -4,12 +4,16 @@ Programmatically generates Google Cloud BigQuery Standard SQL queries for
 validating HL7v2 and C-CDA data quality, calculating P4P scores, and diagnosing unmapped codes.
 """
 
-import math
 import re
 from typing import Optional, Sequence, Tuple
 from ..engine._common import NULL_SENTINELS
 from ..engine.ccda_evaluator import PROPRIETARY_CODE_PATTERN, RXCUI_PATTERN, RXNORM_NAMES
-from ..rules.models import DEFAULT_WARNING_MARGIN, DomainType, HealthPlanRubric
+from ..rules.models import (
+    DomainType,
+    HealthPlanRubric,
+    overall_warning_threshold,
+    validate_finite_float,
+)
 
 _BQ_PROJECT_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$")
 _BQ_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,1023}$")
@@ -54,15 +58,6 @@ def sanitize_comment(value: str) -> str:
 
 def sanitize_bq_label(value: str) -> str:
     return _BQ_LABEL_RE.sub("_", str(value).lower()).strip("_")[:63] or "unknown"
-
-
-def _validate_finite_float(value: float, label: str) -> float:
-    if isinstance(value, bool):
-        raise ValueError(f"Expected numeric {label}, got bool")
-    parsed = float(value)
-    if not math.isfinite(parsed):
-        raise ValueError(f"Invalid non-finite BigQuery {label}: {value!r}")
-    return parsed
 
 
 def resolve_gold_view_name(
@@ -114,15 +109,22 @@ def _compliance_status_case(score_col: str, pass_pct: float, warn_pct: float, al
     )
 
 
-def _hl7_valid_predicate(allowed_codes: Sequence[str]) -> str:
+def _hl7_allowed_code_predicate(allowed_codes: Sequence[str]) -> str:
     normalized = [str(c).strip().upper() for c in allowed_codes if str(c).strip()]
     if not normalized:
         return "FALSE"
     allowed_sql_list = ", ".join(f"'{escape_sql_string(c)}'" for c in normalized)
+    return f"TRIM(UPPER(discharge_disposition_code)) IN ({allowed_sql_list})"
+
+
+def _hl7_valid_predicate(allowed_codes: Sequence[str]) -> str:
+    allowed_pred = _hl7_allowed_code_predicate(allowed_codes)
+    if allowed_pred == "FALSE":
+        return "FALSE"
     return (
         "discharge_disposition_code IS NOT NULL "
         f"AND TRIM(UPPER(discharge_disposition_code)) NOT IN {_SQL_NULL_SENTINELS} "
-        f"AND TRIM(UPPER(discharge_disposition_code)) IN ({allowed_sql_list})"
+        f"AND {allowed_pred}"
     )
 
 
@@ -139,13 +141,19 @@ def _ccda_oid_system_predicate() -> str:
     )
 
 
+def _ccda_rxnorm_format_predicate() -> str:
+    return (
+        f"({_ccda_oid_system_predicate()}) "
+        f"AND REGEXP_CONTAINS(TRIM(medication_code), r'{RXCUI_PATTERN}')"
+    )
+
+
 def _ccda_valid_rxnorm_predicate() -> str:
     return (
         "medication_code IS NOT NULL "
         f"AND TRIM(UPPER(medication_code)) NOT IN {_SQL_NULL_SENTINELS} "
         f"AND NOT REGEXP_CONTAINS(TRIM(UPPER(medication_code)), r'{PROPRIETARY_CODE_PATTERN}') "
-        f"AND ({_ccda_oid_system_predicate()}) "
-        f"AND REGEXP_CONTAINS(TRIM(medication_code), r'{RXCUI_PATTERN}')"
+        f"AND {_ccda_rxnorm_format_predicate()}"
     )
 
 
@@ -176,11 +184,11 @@ class BigQuerySQLGenerator:
 
         hl7_rule = rubric.get_rule_by_domain(DomainType.HL7_DISCHARGE_DISPOSITION)
         allowed_codes = hl7_rule.allowed_codes if hl7_rule is not None else DEFAULT_HL7_ALLOWED_CODES
-        valid_pred = _hl7_valid_predicate(allowed_codes)
-        min_pct = _validate_finite_float(
+        allowed_pred = _hl7_allowed_code_predicate(allowed_codes)
+        min_pct = validate_finite_float(
             hl7_rule.minimum_valid_percent if hl7_rule is not None else 90.0, "minimum_valid_percent"
         )
-        warn_pct = _validate_finite_float(
+        warn_pct = validate_finite_float(
             hl7_rule.warning_valid_percent if hl7_rule is not None else 80.0, "warning_valid_percent"
         )
         status_case = _compliance_status_case("hl7_quality_percent", min_pct, warn_pct, "compliance_status")
@@ -200,13 +208,9 @@ WITH hl7_evaluated AS (
     facility_id,
     facility_name,
     ehr_vendor,
-    message_id,
-    patient_id,
-    discharge_date,
-    TRIM(UPPER(COALESCE(discharge_disposition_code, ''))) AS raw_disp_code,
     CASE
       WHEN discharge_disposition_code IS NULL OR TRIM(UPPER(discharge_disposition_code)) IN {_SQL_NULL_SENTINELS} THEN 'MISSING'
-      WHEN {valid_pred} THEN 'VALID'
+      WHEN {allowed_pred} THEN 'VALID'
       ELSE 'INVALID_CODE'
     END AS validation_status
   FROM
@@ -261,10 +265,10 @@ ORDER BY
         transaction_month = validate_transaction_month(transaction_month)
 
         ccda_rule = rubric.get_rule_by_domain(DomainType.CCDA_MEDICATION_RXNORM)
-        min_pct = _validate_finite_float(
+        min_pct = validate_finite_float(
             ccda_rule.minimum_valid_percent if ccda_rule is not None else 95.0, "minimum_valid_percent"
         )
-        warn_pct = _validate_finite_float(
+        warn_pct = validate_finite_float(
             ccda_rule.warning_valid_percent if ccda_rule is not None else 85.0, "warning_valid_percent"
         )
         status_case = _compliance_status_case(
@@ -272,7 +276,7 @@ ORDER BY
         )
 
         plan_comment, rubric_id_comment, version_comment = _rubric_comment_fields(rubric)
-        valid_rxnorm_pred = _ccda_valid_rxnorm_predicate()
+        rxnorm_format_pred = _ccda_rxnorm_format_predicate()
         date_filter = _month_range_filter("document_date", transaction_month)
 
         return f"""-- ============================================================================
@@ -287,16 +291,10 @@ WITH ccda_evaluated AS (
     facility_id,
     facility_name,
     ehr_vendor,
-    document_id,
-    patient_id,
-    medication_code,
-    medication_code_system_oid,
-    medication_code_system_name,
-    medication_display_name,
     CASE
       WHEN medication_code IS NULL OR TRIM(UPPER(medication_code)) IN {_SQL_NULL_SENTINELS} THEN 'MISSING'
       WHEN REGEXP_CONTAINS(TRIM(UPPER(medication_code)), r'{PROPRIETARY_CODE_PATTERN}') THEN 'LOCAL_PROPRIETARY'
-      WHEN {valid_rxnorm_pred} THEN 'VALID_RXNORM'
+      WHEN {rxnorm_format_pred} THEN 'VALID_RXNORM'
       ELSE 'NON_RXNORM'
     END AS coding_status
   FROM
@@ -342,6 +340,41 @@ ORDER BY
   rxnorm_standardization_percent ASC;
 """
 
+    def _render_domain_summary_ctes(
+        self,
+        prefix: str,
+        table_name: str,
+        date_filter: str,
+        valid_pred: str,
+    ) -> str:
+        return (
+            f"{prefix}_counts AS (\n"
+            "  SELECT\n"
+            "    facility_id,\n"
+            "    facility_name,\n"
+            "    ehr_vendor,\n"
+            f"    COUNT(1) AS {prefix}_record_count,\n"
+            f"    COUNTIF({valid_pred}) AS {prefix}_valid_count\n"
+            "  FROM\n"
+            f"    `{self.project_id}.{self.dataset_silver}.{table_name}`\n"
+            "  WHERE\n"
+            f"    {date_filter}\n"
+            "  GROUP BY\n"
+            "    facility_id, facility_name, ehr_vendor\n"
+            "),\n\n"
+            f"{prefix}_summary AS (\n"
+            "  SELECT\n"
+            "    facility_id,\n"
+            "    facility_name,\n"
+            "    ehr_vendor,\n"
+            f"    {prefix}_record_count,\n"
+            f"    {prefix}_valid_count,\n"
+            f"    COALESCE(ROUND(SAFE_DIVIDE({prefix}_valid_count * 100.0, {prefix}_record_count), 2), 0.0) AS {prefix}_score\n"
+            "  FROM\n"
+            f"    {prefix}_counts\n"
+            ")"
+        )
+
     def generate_gold_scoring_sql(
         self,
         rubric: HealthPlanRubric,
@@ -361,16 +394,18 @@ ORDER BY
         hl7_valid_pred = _hl7_valid_predicate(hl7_allowed)
         ccda_valid_pred = _ccda_valid_rxnorm_predicate()
 
-        w_hl7 = _validate_finite_float(
-            rubric.get_effective_weight(hl7_rule) if hl7_rule is not None else 0.0, "hl7_weight"
+        w_hl7 = validate_finite_float(
+            rubric.get_effective_weight(hl7_rule) if hl7_rule is not None else 0.0,
+            "hl7_weight",
+            min_value=0.0,
         )
-        w_ccda = _validate_finite_float(
-            rubric.get_effective_weight(ccda_rule) if ccda_rule is not None else 0.0, "ccda_weight"
+        w_ccda = validate_finite_float(
+            rubric.get_effective_weight(ccda_rule) if ccda_rule is not None else 0.0,
+            "ccda_weight",
+            min_value=0.0,
         )
-        if w_hl7 < 0 or w_ccda < 0:
-            raise ValueError(f"Scoring weights must be non-negative: hl7={w_hl7}, ccda={w_ccda}")
-        pass_thresh = _validate_finite_float(rubric.overall_pass_threshold, "overall_pass_threshold")
-        warn_thresh = round(pass_thresh - DEFAULT_WARNING_MARGIN, 4)
+        pass_thresh = validate_finite_float(rubric.overall_pass_threshold, "overall_pass_threshold")
+        warn_thresh = overall_warning_threshold(pass_thresh)
         status_case = _compliance_status_case(
             "combined_p4p_score", pass_thresh, warn_thresh, "p4p_compliance_status"
         )
@@ -378,8 +413,12 @@ ORDER BY
         plan_comment, rubric_id_comment, version_comment = _rubric_comment_fields(rubric)
         escaped_rubric_id = escape_sql_string(rubric.rubric_id)
         escaped_version = escape_sql_string(rubric.version)
-        hl7_date_filter = _month_range_filter("discharge_date", transaction_month)
-        ccda_date_filter = _month_range_filter("document_date", transaction_month)
+        hl7_ctes = self._render_domain_summary_ctes(
+            "hl7", hl7_table, _month_range_filter("discharge_date", transaction_month), hl7_valid_pred
+        )
+        ccda_ctes = self._render_domain_summary_ctes(
+            "ccda", ccda_table, _month_range_filter("document_date", transaction_month), ccda_valid_pred
+        )
 
         return f"""-- ============================================================================
 -- Gold Tier Multi-Domain P4P Scoring & Compliance Summary
@@ -388,59 +427,9 @@ ORDER BY
 -- Pass Threshold: {pass_thresh}%
 -- ============================================================================
 
-WITH hl7_counts AS (
-  SELECT
-    facility_id,
-    facility_name,
-    ehr_vendor,
-    COUNT(1) AS hl7_record_count,
-    COUNTIF({hl7_valid_pred}) AS hl7_valid_count
-  FROM
-    `{self.project_id}.{self.dataset_silver}.{hl7_table}`
-  WHERE
-    {hl7_date_filter}
-  GROUP BY
-    facility_id, facility_name, ehr_vendor
-),
+WITH {hl7_ctes},
 
-hl7_summary AS (
-  SELECT
-    facility_id,
-    facility_name,
-    ehr_vendor,
-    hl7_record_count,
-    hl7_valid_count,
-    COALESCE(ROUND(SAFE_DIVIDE(hl7_valid_count * 100.0, hl7_record_count), 2), 0.0) AS hl7_score
-  FROM
-    hl7_counts
-),
-
-ccda_counts AS (
-  SELECT
-    facility_id,
-    facility_name,
-    ehr_vendor,
-    COUNT(1) AS ccda_record_count,
-    COUNTIF({ccda_valid_pred}) AS ccda_valid_count
-  FROM
-    `{self.project_id}.{self.dataset_silver}.{ccda_table}`
-  WHERE
-    {ccda_date_filter}
-  GROUP BY
-    facility_id, facility_name, ehr_vendor
-),
-
-ccda_summary AS (
-  SELECT
-    facility_id,
-    facility_name,
-    ehr_vendor,
-    ccda_record_count,
-    ccda_valid_count,
-    COALESCE(ROUND(SAFE_DIVIDE(ccda_valid_count * 100.0, ccda_record_count), 2), 0.0) AS ccda_score
-  FROM
-    ccda_counts
-),
+{ccda_ctes},
 
 combined_scores AS (
   SELECT

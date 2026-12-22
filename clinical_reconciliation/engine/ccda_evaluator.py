@@ -8,7 +8,6 @@ import re
 from collections import Counter
 from typing import Any, Dict, List, Optional, Tuple
 from ..rules.models import (
-    ComplianceStatus,
     DomainType,
     FieldScore,
     FieldValidationRule,
@@ -17,11 +16,11 @@ from ..rules.models import (
 from ._common import (
     MISSING_CODE_LABEL,
     NULL_SENTINELS,
-    empty_field_score,
+    ProviderStatDict,
+    build_field_score,
     first_non_empty,
     first_present,
     get_or_init_provider_stat,
-    percent,
     top_non_missing_codes,
 )
 
@@ -96,7 +95,7 @@ class CCDAMedicationEvaluator:
         cls,
         records: List[Dict[str, Any]],
         rule: FieldValidationRule,
-    ) -> Tuple[FieldScore, Dict[str, Dict[str, Any]]]:
+    ) -> Tuple[FieldScore, Dict[str, ProviderStatDict]]:
         """
         Evaluates a batch of parsed C-CDA medication entries.
         Returns:
@@ -105,13 +104,13 @@ class CCDAMedicationEvaluator:
         """
         total_evaluated = len(records)
         if total_evaluated == 0:
-            return empty_field_score(rule, DomainType.CCDA_MEDICATION_RXNORM), {}
+            return build_field_score(rule, DomainType.CCDA_MEDICATION_RXNORM), {}
 
         valid_count = 0
         invalid_count = 0
         missing_count = 0
         invalid_dist: Counter = Counter()
-        provider_stats: Dict[str, Dict[str, Any]] = {}
+        provider_stats: Dict[str, ProviderStatDict] = {}
 
         for rec in records:
             stats = get_or_init_provider_stat(provider_stats, rec, include_unmapped=True)
@@ -138,15 +137,10 @@ class CCDAMedicationEvaluator:
                 code_label = f"{code_str} ({display_name})"
                 invalid_dist[code_label] += 1
                 stats["invalid_codes"][code_label] += 1
-                examples = stats["unmapped_examples"]
+                examples = stats.setdefault("unmapped_examples", [])
                 example_entry = f"{code_str}: {display_name} [{reason}]"
                 if len(examples) < _MAX_UNMAPPED_EXAMPLES and example_entry not in examples:
                     examples.append(example_entry)
-
-        quality_pct = percent(valid_count, total_evaluated)
-        status = ComplianceStatus.from_score(
-            quality_pct, rule.minimum_valid_percent, rule.warning_valid_percent
-        )
 
         remediation_notes = []
         if invalid_count > 0:
@@ -158,18 +152,14 @@ class CCDAMedicationEvaluator:
         if missing_count > 0:
             remediation_notes.append(f"{missing_count} medication entries missing coding information.")
 
-        field_score = FieldScore(
-            field_id=rule.field_id,
-            field_name=rule.field_name,
-            domain=DomainType.CCDA_MEDICATION_RXNORM,
+        field_score = build_field_score(
+            rule,
+            DomainType.CCDA_MEDICATION_RXNORM,
             total_evaluated=total_evaluated,
             valid_count=valid_count,
             invalid_count=invalid_count,
             missing_count=missing_count,
-            field_quality_percent=quality_pct,
-            target_threshold=rule.minimum_valid_percent,
-            status=status,
-            invalid_code_distribution=dict(invalid_dist),
+            invalid_dist=invalid_dist,
             remediation_notes=remediation_notes,
         )
 

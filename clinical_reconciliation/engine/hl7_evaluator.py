@@ -7,7 +7,6 @@ computes quality percentages, and identifies invalid/unmapped source codes.
 from collections import Counter
 from typing import Any, Dict, List, Tuple
 from ..rules.models import (
-    ComplianceStatus,
     DomainType,
     FieldScore,
     FieldValidationRule,
@@ -15,10 +14,10 @@ from ..rules.models import (
 from ._common import (
     MISSING_CODE_LABEL,
     NULL_SENTINELS,
-    empty_field_score,
+    ProviderStatDict,
+    build_field_score,
     first_present,
     get_or_init_provider_stat,
-    percent,
     top_non_missing_codes,
 )
 
@@ -33,7 +32,7 @@ class HL7DispositionEvaluator:
         cls,
         records: List[Dict[str, Any]],
         rule: FieldValidationRule,
-    ) -> Tuple[FieldScore, Dict[str, Dict[str, Any]]]:
+    ) -> Tuple[FieldScore, Dict[str, ProviderStatDict]]:
         """
         Evaluates a batch of parsed HL7v2 message records.
         Returns:
@@ -42,13 +41,13 @@ class HL7DispositionEvaluator:
         """
         total_evaluated = len(records)
         if total_evaluated == 0:
-            return empty_field_score(rule, DomainType.HL7_DISCHARGE_DISPOSITION), {}
+            return build_field_score(rule, DomainType.HL7_DISCHARGE_DISPOSITION), {}
 
         valid_count = 0
         invalid_count = 0
         missing_count = 0
         invalid_dist: Counter = Counter()
-        provider_stats: Dict[str, Dict[str, Any]] = {}
+        provider_stats: Dict[str, ProviderStatDict] = {}
 
         allowed_codes_set = {str(c).strip().upper() for c in rule.allowed_codes}
 
@@ -73,11 +72,6 @@ class HL7DispositionEvaluator:
                 invalid_dist[code_str] += 1
                 stats["invalid_codes"][code_str] += 1
 
-        quality_pct = percent(valid_count, total_evaluated)
-        status = ComplianceStatus.from_score(
-            quality_pct, rule.minimum_valid_percent, rule.warning_valid_percent
-        )
-
         remediation_notes = []
         if missing_count > 0:
             remediation_notes.append(
@@ -90,18 +84,14 @@ class HL7DispositionEvaluator:
                 f"Encountered unapproved or legacy code values: {invalid_summary}. Allowed codes: {sorted(allowed_codes_set)}"
             )
 
-        field_score = FieldScore(
-            field_id=rule.field_id,
-            field_name=rule.field_name,
-            domain=DomainType.HL7_DISCHARGE_DISPOSITION,
+        field_score = build_field_score(
+            rule,
+            DomainType.HL7_DISCHARGE_DISPOSITION,
             total_evaluated=total_evaluated,
             valid_count=valid_count,
             invalid_count=invalid_count,
             missing_count=missing_count,
-            field_quality_percent=quality_pct,
-            target_threshold=rule.minimum_valid_percent,
-            status=status,
-            invalid_code_distribution=dict(invalid_dist),
+            invalid_dist=invalid_dist,
             remediation_notes=remediation_notes,
         )
 

@@ -96,7 +96,7 @@ class TestRuleIngestion(unittest.TestCase):
             self.assertEqual(rubric.field_rules[0].allowed_codes, ["01", "06", "20"])
 
     def test_parser_rejects_non_finite_bool_negative_vba_weight_and_empty_paths(self):
-        for bad_num in (float("nan"), float("inf"), float("-inf"), True, False):
+        for bad_num in (float("nan"), float("inf"), float("-inf"), True, False, 10**400, -(10**400)):
             with self.assertRaises(ValueError):
                 RuleIngestionEngine.parse_rubric_dict({"overall_pass_threshold": bad_num})
             with self.assertRaises(ValueError):
@@ -105,6 +105,11 @@ class TestRuleIngestion(unittest.TestCase):
                 )
             with self.assertRaises(ValueError):
                 RuleIngestionEngine.parse_rubric_dict({"scoring_weights": {"F1": bad_num}})
+
+        with self.assertRaisesRegex(ValueError, r"in field 'F_NEG'"):
+            RuleIngestionEngine.parse_rubric_dict(
+                {"field_rules": [{"field_id": "F_NEG", "domain": "hl7_discharge_disposition", "weight": -0.5}]}
+            )
 
         with self.assertRaises(ValueError):
             RuleIngestionEngine.parse_rubric_dict({"scoring_weights": {"F1": None}})
@@ -127,7 +132,7 @@ class TestRuleIngestion(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, r"in legacy rule #1"):
                 RuleIngestionEngine.parse_legacy_vba_rules(vba_path)
 
     def test_parser_fails_closed_on_invalid_domain_and_malformed_shapes(self):

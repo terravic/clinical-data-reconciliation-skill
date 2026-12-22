@@ -111,6 +111,37 @@ _DOMAIN_VOCAB_TARGETS = {
 }
 
 
+_COLOR_STANDARD = "#2563EB"       # Federal Standard (Royal Blue)
+_COLOR_TERMINOLOGY = "#0284C7"    # Standard Vocabulary (Sky Blue)
+_COLOR_RUBRIC = "#7C3AED"         # Health Plan Rubric (Purple)
+_COLOR_RULE = "#0D9488"           # Clinical Quality Rule (Teal)
+_COLOR_EHR = "#D97706"            # EHR Vendor (Warm Amber)
+_COLOR_PASS = "#10B981"           # Passing Facility (Emerald Green)
+_COLOR_WARN = "#F59E0B"           # Warning Facility (Orange)
+_COLOR_FAIL = "#EF4444"           # Failing Facility (Crimson Red)
+_COLOR_VIOLATION = "#E11D48"      # Flagged Local Code / Error (Ruby Red)
+_COLOR_DRIFT = "#EA580C"          # Drift Alert (Red-Orange)
+
+STATUS_HEX_COLORS = {
+    ComplianceStatus.PASS: _COLOR_PASS,
+    ComplianceStatus.WARNING: _COLOR_WARN,
+    ComplianceStatus.FAIL: _COLOR_FAIL,
+}
+
+GRAPH_LEGEND_ITEMS: Tuple[Tuple[str, str], ...] = (
+    (_COLOR_STANDARD, "Standard (USCDI)"),
+    (_COLOR_TERMINOLOGY, "Vocabulary (RxNorm/UB04)"),
+    (_COLOR_RUBRIC, "Rubric"),
+    (_COLOR_RULE, "Rule"),
+    (_COLOR_EHR, "EHR"),
+    (_COLOR_PASS, "Pass Provider"),
+    (_COLOR_WARN, "Warn Provider"),
+    (_COLOR_FAIL, "Fail Provider"),
+    (_COLOR_VIOLATION, "Invalid Code"),
+    (_COLOR_DRIFT, "Drift"),
+)
+
+
 def _slugify(text: str) -> str:
     """Creates a collision-resistant sanitized identifier string."""
     base = _SLUG_RE.sub("_", text).strip("_").lower() or "id"
@@ -269,16 +300,16 @@ class ClinicalKnowledgeGraphBuilder:
     """Builds graph nodes and edges for interactive visualization."""
 
     # Semantic Color Palette
-    COLOR_STANDARD = "#2563EB"       # Federal Standard (Royal Blue)
-    COLOR_TERMINOLOGY = "#0284C7"    # Standard Vocabulary (Sky Blue)
-    COLOR_RUBRIC = "#7C3AED"         # Health Plan Rubric (Purple)
-    COLOR_RULE = "#0D9488"           # Clinical Quality Rule (Teal)
-    COLOR_EHR = "#D97706"            # EHR Vendor (Warm Amber)
-    COLOR_PASS = "#10B981"           # Passing Facility (Emerald Green)
-    COLOR_WARN = "#F59E0B"           # Warning Facility (Orange)
-    COLOR_FAIL = "#EF4444"           # Failing Facility (Crimson Red)
-    COLOR_VIOLATION = "#E11D48"      # Flagged Local Code / Error (Ruby Red)
-    COLOR_DRIFT = "#EA580C"          # Drift Alert (Red-Orange)
+    COLOR_STANDARD = _COLOR_STANDARD
+    COLOR_TERMINOLOGY = _COLOR_TERMINOLOGY
+    COLOR_RUBRIC = _COLOR_RUBRIC
+    COLOR_RULE = _COLOR_RULE
+    COLOR_EHR = _COLOR_EHR
+    COLOR_PASS = _COLOR_PASS
+    COLOR_WARN = _COLOR_WARN
+    COLOR_FAIL = _COLOR_FAIL
+    COLOR_VIOLATION = _COLOR_VIOLATION
+    COLOR_DRIFT = _COLOR_DRIFT
 
     @classmethod
     def _add_standard_nodes(cls, graph: _GraphAccumulator, uscdi_ver: str) -> str:
@@ -377,13 +408,7 @@ class ClinicalKnowledgeGraphBuilder:
         return rubric_node_id, field_node_map, domain_node_map
 
     @classmethod
-    def _add_provider_and_violation_nodes(
-        cls,
-        graph: _GraphAccumulator,
-        report: ReconciliationReport,
-        field_node_map: Dict[str, str],
-        domain_node_map: Dict[DomainType, str],
-    ) -> None:
+    def _add_ehr_nodes(cls, graph: _GraphAccumulator, report: ReconciliationReport) -> Dict[str, str]:
         ehr_node_map: Dict[str, str] = {}
         for ehr in sorted({
             provider.ehr_system.strip()
@@ -402,7 +427,48 @@ class ClinicalKnowledgeGraphBuilder:
                 size=30,
                 vendor_name=ehr,
             )
+        return ehr_node_map
 
+    @classmethod
+    def _ensure_violation_node(
+        cls,
+        graph: _GraphAccumulator,
+        code: str,
+        provider: ProviderScore,
+        code_node_ids: Dict[str, str],
+        domain_node_map: Dict[DomainType, str],
+    ) -> str:
+        code_node_id = code_node_ids.get(code)
+        if code_node_id is not None:
+            return code_node_id
+        code_node_id = f"code_{_slugify(code)}"
+        code_node_ids[code] = code_node_id
+        graph.add_node(
+            node_id=code_node_id,
+            short_label=_shorten_violation_code(code),
+            full_title=f"Flagged Invalid Code: {code}",
+            node_type=_NODE_TYPE_VIOLATION,
+            category=_CAT_VIOLATION,
+            color=cls.COLOR_VIOLATION,
+            size=24,
+            code_value=code,
+            source_provider=provider.provider_name,
+            ehr_vendor=provider.ehr_system,
+        )
+        target_rule = domain_node_map.get(_classify_violation_domain(code))
+        if target_rule:
+            graph.add_edge(code_node_id, target_rule, "VIOLATES_RULE", "violates")
+        return code_node_id
+
+    @classmethod
+    def _add_provider_and_violation_nodes(
+        cls,
+        graph: _GraphAccumulator,
+        report: ReconciliationReport,
+        field_node_map: Dict[str, str],
+        domain_node_map: Dict[DomainType, str],
+    ) -> None:
+        ehr_node_map = cls._add_ehr_nodes(graph, report)
         code_node_ids: Dict[str, str] = {}
         for provider in report.provider_scores:
             prov_id = f"prov_{_slugify(provider.provider_id)}"
@@ -436,26 +502,9 @@ class ClinicalKnowledgeGraphBuilder:
                 graph.add_edge(prov_id, rule_id, "SCORED_ON", f"{int(score_val)}%")
 
             for code in provider.non_standard_codes_detected:
-                code_node_id = code_node_ids.get(code)
-                if code_node_id is None:
-                    code_node_id = f"code_{_slugify(code)}"
-                    code_node_ids[code] = code_node_id
-                    graph.add_node(
-                        node_id=code_node_id,
-                        short_label=_shorten_violation_code(code),
-                        full_title=f"Flagged Invalid Code: {code}",
-                        node_type=_NODE_TYPE_VIOLATION,
-                        category=_CAT_VIOLATION,
-                        color=cls.COLOR_VIOLATION,
-                        size=24,
-                        code_value=code,
-                        source_provider=provider.provider_name,
-                        ehr_vendor=provider.ehr_system,
-                    )
-                    target_rule = domain_node_map.get(_classify_violation_domain(code))
-                    if target_rule:
-                        graph.add_edge(code_node_id, target_rule, "VIOLATES_RULE", "violates")
-
+                code_node_id = cls._ensure_violation_node(
+                    graph, code, provider, code_node_ids, domain_node_map
+                )
                 graph.add_edge(prov_id, code_node_id, "EMITTED_CODE", "emitted")
 
     @classmethod
@@ -516,23 +565,3 @@ class ClinicalKnowledgeGraphBuilder:
         cls._add_provider_and_violation_nodes(graph, report, field_node_map, domain_node_map)
         cls._add_drift_nodes(graph, report, rubric_node_id, std_uscdi_id, field_node_map)
         return graph.to_payload(report)
-
-
-STATUS_HEX_COLORS = {
-    ComplianceStatus.PASS: ClinicalKnowledgeGraphBuilder.COLOR_PASS,
-    ComplianceStatus.WARNING: ClinicalKnowledgeGraphBuilder.COLOR_WARN,
-    ComplianceStatus.FAIL: ClinicalKnowledgeGraphBuilder.COLOR_FAIL,
-}
-
-GRAPH_LEGEND_ITEMS: Tuple[Tuple[str, str], ...] = (
-    (ClinicalKnowledgeGraphBuilder.COLOR_STANDARD, "Standard (USCDI)"),
-    (ClinicalKnowledgeGraphBuilder.COLOR_TERMINOLOGY, "Vocabulary (RxNorm/UB04)"),
-    (ClinicalKnowledgeGraphBuilder.COLOR_RUBRIC, "Rubric"),
-    (ClinicalKnowledgeGraphBuilder.COLOR_RULE, "Rule"),
-    (ClinicalKnowledgeGraphBuilder.COLOR_EHR, "EHR"),
-    (ClinicalKnowledgeGraphBuilder.COLOR_PASS, "Pass Provider"),
-    (ClinicalKnowledgeGraphBuilder.COLOR_WARN, "Warn Provider"),
-    (ClinicalKnowledgeGraphBuilder.COLOR_FAIL, "Fail Provider"),
-    (ClinicalKnowledgeGraphBuilder.COLOR_VIOLATION, "Invalid Code"),
-    (ClinicalKnowledgeGraphBuilder.COLOR_DRIFT, "Drift"),
-)
